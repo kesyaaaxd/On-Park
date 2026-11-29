@@ -1,212 +1,130 @@
-# On-Park 
+# On-Park — Smart Parking Reservation Platform
 
-### Smart Parking Reservation System
+On-Park is a full-stack Smart Parking Reservation Platform that connects parking facility administrators with drivers in one unified system. Administrators manage parking locations, slots, reservations, and live occupancy from the **React Web Dashboard**, while drivers discover available spots, get AI-powered parking recommendations, book slots, and complete simulated payments from either the **Web App** or the **Expo Mobile App (iPhone & Android)** — all powered by **one shared Express + SQLite/Turso API**.
 
-On-Park is a Smart Parking Reservation System designed to help users find parking locations, explore available parking slots, and manage parking reservations through a web-based interface.
+---
 
-The project is being developed as part of the Web & Mobile Development course. Its long-term goal is to provide a shared backend and database architecture that supports a web administration interface and a mobile client application.
+## Team — Group 1
 
-**Project Status:** In Development
+| Name | Student ID | Role & Folder Ownership |
+|------|------------|-------------------------|
+| **Geovani Ariel Puntodewo Isliko** | `01881250011` | Backend API, SQLite/Turso & Render Deployment (`backend/`) |
+| **Vince Christiant Wiejaya** | `01881250060` | Web Frontend, API Integration, Neumorphism & Dark/Light UI (`web/`) |
+| **Vanya Ester Bano** | `01881250032` | Mobile App (Expo SDK 58), Secure Auth, Neumorphism & Dark/Light UI (`mobile-app/`) |
+| **Kesya Adelia Madarani Elenled** | `01881250018` | OpenRouter AI Route, Design Document & Weekly Progress, QA (`docs/`, `AGENTS.md`, `PROGRESS.md`) |
 
-##  Live Demo
+---
 
-**Frontend:** https://kesyaaaxd.github.io/On-Park/
+## Live Links & Repository
 
-> Note: The live deployment currently represents the frontend prototype. Backend integration and persistent data operations are still in development.
+- **GitHub Repository:** https://github.com/kesyaaaxd/On-Park
+- **Deployed Web App (GitHub Pages):** https://kesyaaaxd.github.io/On-Park/
+- **Deployed Backend API (Render):** *(Update with Render URL once deployed, e.g. `https://onpark-backend.onrender.com`)*
+- **Mobile Client:** Runs in **Expo Go** (SDK 58) on iPhone & Android
 
-##  Features
+### Demo Accounts (Seeded)
 
-The current frontend prototype includes the following interfaces and workflows:
+| Role | Username | Password |
+|------|----------|----------|
+| Administrator | `admin01` | `admin123` |
+| Client | `client01` | `client123` |
 
-* **Role-Based Dashboards** — Separate dashboard experiences for administrators and clients.
-* **Parking Location Management** — Interfaces for viewing and managing parking locations.
-* **Parking Slot Management** — Interfaces for managing parking slots.
-* **Reservation Management** — Interfaces for viewing and managing parking reservations.
-* **Client Reservations** — A reservation workflow for client users.
-* **Reservation Confirmation** — A confirmation interface after creating a reservation.
-* **Payment Simulation** — A prototype workflow for simulating reservation payments.
-* **Occupancy Monitoring** — An interface for monitoring parking occupancy.
+---
 
-Some features currently rely on mock data or frontend state. Their integration with the backend and persistent database is not yet complete.
-
-##  Technology Stack
-
-### Frontend
-
-* React
-* Vite
-* JavaScript
-* React Router
-* CSS
-
-### Backend
-
-* Node.js
-* Express.js
-* SQLite
-* JSON Web Token (JWT)
-* bcryptjs
-
-The backend environment is being developed to support authentication, authorization, data management, and communication with the frontend.
-
-##  System Architecture
-
-The planned application architecture consists of three main components:
+## System Architecture
 
 ```text
-                   ┌──────────────────────┐
-                   │     Web Frontend     │
-                   │   React + Vite       │
-                   └──────────┬───────────┘
-                              │
-                         HTTP / REST API
-                              │
-                   ┌──────────▼───────────┐
-                   │      Backend API     │
-                   │   Node.js + Express  │
-                   └──────────┬───────────┘
-                              │
-                   ┌──────────▼───────────┐
-                   │       Database      │
-                   │        SQLite        │
-                   └──────────────────────┘
+┌────────────────────────┐         HTTPS + JWT         ┌──────────────────────────┐
+│      Web Frontend      │ ──────────────────────────▶ │       Backend API        │
+│  React 19 + Vite       │                             │  Node.js + Express 5     │
+│  Admin & Client Roles  │                             │  Hosted on Render        │
+│  GitHub Pages          │ ◀────────────────────────── │  Holds JWT & AI Secrets  │
+└────────────────────────┘                             └──────┬────────────┬──────┘
+                                                              │            │
+┌────────────────────────┐         HTTPS + JWT                │            │ HTTPS
+│     Mobile Client      │ ───────────────────────────────────┘            ▼
+│  React Native + Expo   │                                      ┌────────────────────┐
+│  Client Role (SDK 58)  │                                      │   OpenRouter API   │
+│  iPhone & Android      │                                      │   LLM Suggestions  │
+└────────────────────────┘                                      └────────────────────┘
+                                                              │
+                                                              ▼ SQL / libSQL
+                                                       ┌────────────────────┐
+                                                       │  SQLite (Local) /  │
+                                                       │  Turso (Hosted DB) │
+                                                       └────────────────────┘
 ```
 
-The frontend and backend are being developed incrementally. The diagram represents the intended architecture; complete integration is still pending.
+---
 
-##  Project Structure
-
-The project is organized into frontend and backend directories.
+## Repository Structure
 
 ```text
 On-Park/
-├── src/
-│   ├── components/
-│   ├── data/
-│   │   └── mockData.js
-│   ├── App.jsx
-│   └── ...
-├── public/
-├── backend/
-│   ├── server.js
-│   ├── db.js
-│   └── ...
-├── index.html
-├── package.json
-├── vite.config.js
+├── backend/          # Express API + SQLite/Turso + JWT Auth + OpenRouter AI (Geovani & Kesya)
+├── web/              # React 19 + Vite Web App with Warm Neumorphism & Dark/Light Mode (Vince)
+├── mobile-app/       # Expo SDK 58 + Expo Router Mobile App for iPhone & Android (Vanya)
+├── docs/             # On-Park_Design_Document.docx & Weekly_Progress.docx (Kesya)
+├── AGENTS.md         # Project stack & rules for AI coding agents
+├── PROGRESS.md       # Hand-over log: completed work, next tasks, known notes, decisions
+├── .gitignore        # Blocks node_modules, .env, *.sqlite, dist, .expo, Redesign/
 └── README.md
 ```
 
-The exact files may change as backend routes, middleware, and additional application modules are implemented.
+---
 
-##  Getting Started
+## How to Run Locally (Step by Step)
 
 ### Prerequisites
+- **Node.js** v18+ and **npm**
+- **Git**
+- **Expo Go** installed on your iPhone (App Store) or Android phone (Play Store)
 
-Make sure the following tools are installed:
-
-* Node.js
-* npm
-* Git
-
-### 1. Clone the Repository
-
-```bash
-git clone https://github.com/kesyaaaxd/On-Park.git
-cd On-Park
-```
-
-### 2. Run the Frontend
-
-Open a terminal in the project root directory:
-
-```bash
-npm install
-npm run dev
-```
-
-Vite will display the local development URL in the terminal, typically:
-
-```text
-http://localhost:5173
-```
-
-Open the displayed URL in your browser.
-
-### 3. Run the Backend
-
-Open a separate terminal:
-
+### 1. Start the Backend (`backend/`)
 ```bash
 cd backend
 npm install
+cp .env.example .env
+# Edit backend/.env and set a private JWT_SECRET (and optional OPENROUTER_API_KEY)
+npm run seed          # Run ONCE to seed demo accounts & 3 parking locations into local database.sqlite
+npm run dev           # Or: node server.js (runs at http://localhost:5000)
 ```
+Open `http://localhost:5000/` in a browser — you should see `{"message":"OnPark Backend is running!","version":"1.0.0","database":"sqlite"}`.
 
-Create a `.env` file in the `backend` directory with the following development configuration:
-
-```env
-PORT=5000
-JWT_SECRET=replace_with_a_local_development_secret
-JWT_EXPIRES_IN=1d
-FRONTEND_ORIGIN=http://localhost:5173
-```
-
-Then start the backend:
-
+### 2. Start the Web App (`web/`)
+Open a **second terminal**:
 ```bash
-node server.js
+cd web
+npm install
+cp .env.example .env
+# Verify web/.env has: VITE_API_URL=http://localhost:5000
+npm run dev
 ```
+Open `http://localhost:5173/` and sign in with `admin01` / `admin123` or `client01` / `client123`.
 
-If the server starts successfully, its initial endpoint can be accessed at:
-
-```text
-http://localhost:5000/
+### 3. Start the Mobile App (`mobile-app/`)
+Open a **third terminal**:
+```bash
+cd mobile-app
+npm install
+cp .env.example .env
+# Edit mobile-app/.env:
+# - For local Wi-Fi testing: EXPO_PUBLIC_API_URL=http://<YOUR_LAPTOP_LAN_IP>:5000
+# - For mobile data / production testing: EXPO_PUBLIC_API_URL=https://<YOUR_RENDER_API>.onrender.com
+npx expo start --tunnel
 ```
+Scan the QR code with the **Camera app** (iPhone) or **Expo Go** (Android). Remember: never use `localhost` in `mobile-app/.env` when testing on a physical phone.
 
-The initial backend setup has been verified. However, the complete authentication and application API workflows still require implementation and verification.
+---
 
-**Important:** Use a private development secret for local testing. Never commit the `.env` file or production secrets to the repository.
+## Deployment Summary
 
-##  Authentication
+1. **Turso Database:** Create database (Singapore region), copy `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`, run `npm run seed` **once** against Turso, then remove both `TURSO_*` variables from your laptop's `backend/.env`.
+2. **Render Backend:** Create a Web Service pointing to Root Directory `backend`, Build Command `npm install`, Start Command `npm start`. Add `JWT_SECRET`, `JWT_EXPIRES_IN=1d`, `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `OPENROUTER_API_KEY`, and `FRONTEND_ORIGIN=http://localhost:5173,https://kesyaaaxd.github.io`.
+3. **GitHub Pages Web App:** Build `web/` with `VITE_API_URL=https://<your-render-service>.onrender.com npm run build` and publish `web/dist` to the `gh-pages` branch.
 
-The frontend prototype includes a demonstration login flow. Backend authentication using JWT is part of the planned implementation.
+---
 
-The intended authentication workflow is:
+## License
 
-1. The user submits their login credentials.
-2. The backend validates the credentials.
-3. The backend issues a JWT upon successful authentication.
-4. The frontend uses the token when accessing protected API endpoints.
-5. The backend verifies authentication and authorization before allowing protected operations.
-
-This workflow is a development target and should not be considered fully implemented until the frontend and backend have been connected and verified.
-
-##  Development Roadmap
-
-* [x] Initialize the React and Vite frontend.
-* [x] Develop the main frontend prototype and application interfaces.
-* [x] Deploy the frontend prototype to GitHub Pages.
-* [x] Initialize the Express backend.
-* [x] Initialize the SQLite database and initial users table.
-* [ ] Implement and verify backend authentication using JWT.
-* [ ] Integrate frontend login with the backend.
-* [ ] Connect parking location and slot management to the database.
-* [ ] Connect reservation operations to the backend.
-* [ ] Verify the primary end-to-end application workflow.
-* [ ] Develop and integrate the mobile client.
-* [ ] Complete deployment of the integrated application.
-
-##  Team Members
-
-* Geovani Ariel Puntodewo Isliko
-* Kesya Adelia Madarani Elenled
-* Vanya Ester Bano
-* Vince Christiant Wiejaya
-
-##  Project Repository
-
-GitHub: https://github.com/kesyaaaxd/On-Park
-
-## 📄 License
-
-This project is developed for educational purposes as part of a university course.
+Developed for educational purposes in the **Web & Mobile Application Development** course (Semester 3).
