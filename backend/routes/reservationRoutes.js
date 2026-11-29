@@ -1,6 +1,5 @@
 const express = require("express");
 const db = require("../db");
-
 const {
   authenticateToken,
   authorizeRoles,
@@ -12,10 +11,7 @@ router.use(authenticateToken);
 
 function getPositiveId(value) {
   const id = Number(value);
-
-  return Number.isSafeInteger(id) && id > 0
-    ? id
-    : null;
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
 const reservationQuery = `
@@ -27,90 +23,140 @@ const reservationQuery = `
     ps.parking_location_id,
     pl.name AS parking_name,
     pl.address AS parking_address,
-    pl.price_per_hour
+    pl.price_per_hour,
+    (
+      SELECT p.payment_method
+      FROM payments p
+      WHERE p.reservation_id = r.id AND p.payment_status = 'paid'
+      ORDER BY p.id DESC
+      LIMIT 1
+    ) AS payment_method,
+    (
+      SELECT p.amount
+      FROM payments p
+      WHERE p.reservation_id = r.id AND p.payment_status = 'paid'
+      ORDER BY p.id DESC
+      LIMIT 1
+    ) AS payment_amount,
+    (
+      SELECT p.paid_at
+      FROM payments p
+      WHERE p.reservation_id = r.id AND p.payment_status = 'paid'
+      ORDER BY p.id DESC
+      LIMIT 1
+    ) AS paid_at
   FROM reservations r
   JOIN users u ON u.id = r.user_id
   JOIN parking_slots ps ON ps.id = r.parking_slot_id
   JOIN parking_locations pl ON pl.id = ps.parking_location_id
 `;
 
-// GET /api/reservations
-router.get(
-  "/",
-  authorizeRoles("admin"),
-  (req, res) => {
-    const reservations = db
-      .prepare(`
-        ${reservationQuery}
-        ORDER BY r.created_at DESC
-      `)
-      .all();
+async function syncSlotAvailability(slotId) {
+  const active = await db.get(
+    `
+      SELECT id
+      FROM reservations
+      WHERE parking_slot_id = ?
+        AND status IN ('confirmed', 'paid')
+      LIMIT 1
+    `,
+    [slotId]
+  );
+
+  if (active) {
+    await db.run(
+      `
+        UPDATE parking_slots
+        SET status = CASE WHEN status = 'occupied' THEN 'occupied' ELSE 'reserved' END
+        WHERE id = ?
+      `,
+      [slotId]
+    );
+  } else {
+    await db.run(
+      `
+        UPDATE parking_slots
+        SET status = 'available'
+        WHERE id = ? AND status IN ('reserved', 'occupied', 'held')
+      `,
+      [slotId]
+    );
+  }
+}
+
+// GET /api/reservations (admin)
+router.get("/", authorizeRoles("admin"), async (req, res, next) => {
+  try {
+    const reservations = await db.all(`
+      ${reservationQuery}
+      ORDER BY r.id DESC
+    `);
 
     res.json(reservations);
+  } catch (error) {
+    next(error);
   }
-);
-
-// GET /api/reservations/my
-router.get(
-  "/my",
-  authorizeRoles("client"),
-  (req, res) => {
-    const reservations = db
-      .prepare(`
-        ${reservationQuery}
-        WHERE r.user_id = ?
-        ORDER BY r.created_at DESC
-      `)
-      .all(req.user.id);
-
-    res.json(reservations);
-  }
-);
-
-// GET /api/reservations/:id
-router.get("/:id", (req, res) => {
-  const id = getPositiveId(req.params.id);
-
-  if (!id) {
-    return res.status(400).json({
-      message: "Invalid reservation ID.",
-    });
-  }
-
-  let query = `
-    ${reservationQuery}
-    WHERE r.id = ?
-  `;
-
-  const params = [id];
-
-  if (req.user.role === "client") {
-    query += " AND r.user_id = ?";
-    params.push(req.user.id);
-  }
-
-  const reservation = db.prepare(query).get(...params);
-
-  if (!reservation) {
-    return res.status(404).json({
-      message: "Reservation not found.",
-    });
-  }
-
-  res.json(reservation);
 });
 
-// POST /api/reservations
-router.post(
-  "/",
-  authorizeRoles("client"),
-  (req, res) => {
-    const {
-      parking_slot_id,
-      start_time,
-      end_time,
-      vehicle_number,
-    } = req.body;
+// GET /api/reservations/my (client — filtered by token user_id on server)
+router.get("/my", authorizeRoles("client"), async (req, res, next) => {
+  try {
+    const reservations = await db.all(
+      `
+        ${reservationQuery}
+        WHERE r.user_id = ?
+        ORDER BY r.id DESC
+      `,
+      [req.user.id]
+    );
+
+    res.json(reservations);
+  } catch (error) {
+    next(error);
+  }
+});
+
+// GET /api/reservations/:id
+router.get("/:id", async (req, res, next) => {
+  try {
+    const id = getPositiveId(req.params.id);
+    if (!id) {
+      return res.status(400).json({
+        error: "Invalid reservation ID.",
+        message: "Invalid reservation ID.",
+      });
+    }
+
+    let query = `
+      ${reservationQuery}
+      WHERE r.id = ?
+    `;
+    const params = [id];
+
+    if (req.user.role === "client") {
+      query += " AND r.user_id = ?";
+      params.push(req.user.id);
+    }
+
+    const reservation = await db.get(query, params);
+    if (!reservation) {
+      return res.status(404).json({
+        error: "Reservation not found.",
+        message: "Reservation not found.",
+      });
+    }
+
+    res.json(reservation);
+  } catch (error) {
+    next(error);
+  }
+});
+
+// POST /api/reservations (client)
+router.post("/", authorizeRoles("client"), async (req, res, next) => {
+  try {
+    const { parking_slot_id, start_time, end_time, vehicle_number } =
+      req.body || {};
 
     const slotId = getPositiveId(parking_slot_id);
 
@@ -122,6 +168,7 @@ router.post(
       !vehicle_number.trim()
     ) {
       return res.status(400).json({
+        error: "Provide a valid slot, time range, and vehicle number.",
         message: "Provide a valid slot, time range, and vehicle number.",
       });
     }
@@ -129,43 +176,45 @@ router.post(
     const start = Date.parse(start_time);
     const end = Date.parse(end_time);
 
+    // Allow a 5-minute grace window so booking "right now" never fails due to minor clock drift
     if (
       !Number.isFinite(start) ||
       !Number.isFinite(end) ||
       end <= start ||
-      start <= Date.now()
+      start < Date.now() - 5 * 60 * 1000
     ) {
       return res.status(400).json({
-        message: "Reservation times must be valid and in the future.",
+        error: "End time must be after start time, and start time cannot be in the past.",
+        message: "End time must be after start time, and start time cannot be in the past.",
       });
     }
 
-    const slot = db
-      .prepare(`
-        SELECT
-          ps.*,
-          pl.price_per_hour
+    const slot = await db.get(
+      `
+        SELECT ps.*, pl.price_per_hour
         FROM parking_slots ps
-        JOIN parking_locations pl
-          ON pl.id = ps.parking_location_id
+        JOIN parking_locations pl ON pl.id = ps.parking_location_id
         WHERE ps.id = ?
-      `)
-      .get(slotId);
+      `,
+      [slotId]
+    );
 
     if (!slot) {
       return res.status(404).json({
+        error: "Parking slot not found.",
         message: "Parking slot not found.",
       });
     }
 
     if (slot.status !== "available") {
       return res.status(409).json({
+        error: "This parking slot is not currently available.",
         message: "This parking slot is not currently available.",
       });
     }
 
-    const conflictingReservation = db
-      .prepare(`
+    const conflictingReservation = await db.get(
+      `
         SELECT id
         FROM reservations
         WHERE parking_slot_id = ?
@@ -173,154 +222,141 @@ router.post(
           AND start_time < ?
           AND end_time > ?
         LIMIT 1
-      `)
-      .get(slotId, end_time, start_time);
+      `,
+      [slotId, end_time, start_time]
+    );
 
     if (conflictingReservation) {
       return res.status(409).json({
+        error: "This slot already has a reservation during that period.",
         message: "This slot already has a reservation during that period.",
       });
     }
 
-    const createReservation = db.transaction(() => {
-      const result = db
-        .prepare(`
-          INSERT INTO reservations (
-            user_id,
-            parking_slot_id,
-            start_time,
-            end_time,
-            vehicle_number,
-            status
-          )
-          VALUES (?, ?, ?, ?, ?, 'confirmed')
-        `)
-        .run(
-          req.user.id,
-          slotId,
+    const result = await db.run(
+      `
+        INSERT INTO reservations (
+          user_id,
+          parking_slot_id,
           start_time,
           end_time,
-          vehicle_number.trim()
-        );
+          vehicle_number,
+          status
+        )
+        VALUES (?, ?, ?, ?, ?, 'confirmed')
+      `,
+      [req.user.id, slotId, start_time, end_time, vehicle_number.trim()]
+    );
 
-      return result.lastInsertRowid;
+    await syncSlotAvailability(slotId);
+
+    const reservation = await db.get(
+      `
+        ${reservationQuery}
+        WHERE r.id = ?
+      `,
+      [result.lastInsertRowid]
+    );
+
+    res.status(201).json({
+      message: "Reservation created.",
+      reservation,
     });
-
-    try {
-      const reservationId = createReservation();
-
-      const reservation = db
-        .prepare(`
-          ${reservationQuery}
-          WHERE r.id = ?
-        `)
-        .get(reservationId);
-
-      res.status(201).json({
-        message: "Reservation created.",
-        reservation,
-      });
-    } catch (error) {
-      console.error("Reservation error:", error);
-
-      res.status(500).json({
-        message: "Could not create reservation.",
-      });
-    }
+  } catch (error) {
+    console.error("Reservation error:", error);
+    next(error);
   }
-);
+});
 
-// PUT /api/reservations/:id/cancel
-router.put(
-  "/:id/cancel",
-  authorizeRoles("client"),
-  (req, res) => {
+// PUT /api/reservations/:id/cancel (client)
+router.put("/:id/cancel", authorizeRoles("client"), async (req, res, next) => {
+  try {
     const id = getPositiveId(req.params.id);
-
     if (!id) {
       return res.status(400).json({
+        error: "Invalid reservation ID.",
         message: "Invalid reservation ID.",
       });
     }
 
-    const reservation = db
-      .prepare(`
-        SELECT *
-        FROM reservations
-        WHERE id = ? AND user_id = ?
-      `)
-      .get(id, req.user.id);
+    const reservation = await db.get(
+      "SELECT * FROM reservations WHERE id = ? AND user_id = ?",
+      [id, req.user.id]
+    );
 
     if (!reservation) {
       return res.status(404).json({
+        error: "Reservation not found.",
         message: "Reservation not found.",
       });
     }
 
     if (reservation.status !== "confirmed") {
       return res.status(409).json({
+        error: "Only unpaid confirmed reservations can be cancelled.",
         message: "Only unpaid confirmed reservations can be cancelled.",
       });
     }
 
-    db.prepare(`
-      UPDATE reservations
-      SET status = 'cancelled'
-      WHERE id = ?
-    `).run(id);
+    await db.run("UPDATE reservations SET status = 'cancelled' WHERE id = ?", [
+      id,
+    ]);
+    await syncSlotAvailability(reservation.parking_slot_id);
+
+    const updated = await db.get(`${reservationQuery} WHERE r.id = ?`, [id]);
 
     res.json({
       message: "Reservation cancelled.",
+      reservation: updated,
     });
+  } catch (error) {
+    next(error);
   }
-);
+});
 
-// PUT /api/reservations/:id
-// Administrator can update reservation status.
-router.put(
-  "/:id",
-  authorizeRoles("admin"),
-  (req, res) => {
+// PUT /api/reservations/:id (admin updates reservation status)
+router.put("/:id", authorizeRoles("admin"), async (req, res, next) => {
+  try {
     const id = getPositiveId(req.params.id);
-    const { status } = req.body;
+    const { status } = req.body || {};
+    const normalizedStatus = String(status || "").toLowerCase();
 
-    const validStatuses = [
-      "confirmed",
-      "paid",
-      "completed",
-      "cancelled",
-    ];
+    const validStatuses = ["confirmed", "paid", "completed", "cancelled"];
 
-    if (!id || !validStatuses.includes(status)) {
+    if (!id || !validStatuses.includes(normalizedStatus)) {
       return res.status(400).json({
+        error: "Provide a valid reservation ID and status.",
         message: "Provide a valid reservation ID and status.",
       });
     }
 
-    const result = db
-      .prepare(`
-        UPDATE reservations
-        SET status = ?
-        WHERE id = ?
-      `)
-      .run(status, id);
-
-    if (result.changes === 0) {
+    const existing = await db.get("SELECT * FROM reservations WHERE id = ?", [
+      id,
+    ]);
+    if (!existing) {
       return res.status(404).json({
+        error: "Reservation not found.",
         message: "Reservation not found.",
       });
     }
 
+    await db.run("UPDATE reservations SET status = ? WHERE id = ?", [
+      normalizedStatus,
+      id,
+    ]);
+    await syncSlotAvailability(existing.parking_slot_id);
+
+    const reservation = await db.get(`${reservationQuery} WHERE r.id = ?`, [
+      id,
+    ]);
+
     res.json({
       message: "Reservation status updated.",
-      reservation: db
-        .prepare(`
-          ${reservationQuery}
-          WHERE r.id = ?
-        `)
-        .get(id),
+      reservation,
     });
+  } catch (error) {
+    next(error);
   }
-);
+});
 
 module.exports = router;
