@@ -9,6 +9,8 @@ const router = express.Router();
 
 router.use(authenticateToken);
 
+const VALID_VEHICLE_TYPES = ["motor", "mobil"];
+
 function getPositiveId(value) {
   const id = Number(value);
   return Number.isSafeInteger(id) && id > 0 ? id : null;
@@ -20,24 +22,70 @@ const reservationQuery = `
     u.username,
     u.full_name AS client_name,
     ps.slot_number,
+    ps.vehicle_type AS slot_vehicle_type,
     ps.parking_location_id,
     pl.name AS parking_name,
     pl.address AS parking_address,
     pl.price_per_hour,
+    pl.image_url AS parking_image_url,
+    pl.latitude AS parking_latitude,
+    pl.longitude AS parking_longitude,
+    (
+      SELECT p.id
+      FROM payments p
+      WHERE p.reservation_id = r.id
+      ORDER BY p.id DESC
+      LIMIT 1
+    ) AS payment_id,
     (
       SELECT p.payment_method
       FROM payments p
-      WHERE p.reservation_id = r.id AND p.payment_status = 'paid'
+      WHERE p.reservation_id = r.id
       ORDER BY p.id DESC
       LIMIT 1
     ) AS payment_method,
     (
       SELECT p.amount
       FROM payments p
-      WHERE p.reservation_id = r.id AND p.payment_status = 'paid'
+      WHERE p.reservation_id = r.id
       ORDER BY p.id DESC
       LIMIT 1
     ) AS payment_amount,
+    (
+      SELECT p.payment_status
+      FROM payments p
+      WHERE p.reservation_id = r.id
+      ORDER BY p.id DESC
+      LIMIT 1
+    ) AS payment_status,
+    (
+      SELECT p.payment_code
+      FROM payments p
+      WHERE p.reservation_id = r.id
+      ORDER BY p.id DESC
+      LIMIT 1
+    ) AS payment_code,
+    (
+      SELECT p.qr_code_url
+      FROM payments p
+      WHERE p.reservation_id = r.id
+      ORDER BY p.id DESC
+      LIMIT 1
+    ) AS qr_code_url,
+    (
+      SELECT p.expires_at
+      FROM payments p
+      WHERE p.reservation_id = r.id
+      ORDER BY p.id DESC
+      LIMIT 1
+    ) AS payment_expires_at,
+    (
+      SELECT p.payment_verified
+      FROM payments p
+      WHERE p.reservation_id = r.id
+      ORDER BY p.id DESC
+      LIMIT 1
+    ) AS payment_verified,
     (
       SELECT p.paid_at
       FROM payments p
@@ -152,31 +200,41 @@ router.get("/:id", async (req, res, next) => {
   }
 });
 
-// POST /api/reservations (client)
+// POST /api/reservations (client — validates vehicle_type & matches slot)
 router.post("/", authorizeRoles("client"), async (req, res, next) => {
   try {
-    const { parking_slot_id, start_time, end_time, vehicle_number } =
-      req.body || {};
+    const {
+      parking_slot_id,
+      parking_location_id,
+      start_time,
+      end_time,
+      vehicle_number,
+      vehicle_type = "mobil",
+    } = req.body || {};
 
-    const slotId = getPositiveId(parking_slot_id);
+    const normalizedVehicleType = String(vehicle_type || "").toLowerCase();
+    if (!VALID_VEHICLE_TYPES.includes(normalizedVehicleType)) {
+      return res.status(400).json({
+        error: "Please choose a valid vehicle type ('motor' or 'mobil').",
+        message: "Please choose a valid vehicle type ('motor' or 'mobil').",
+      });
+    }
 
     if (
-      !slotId ||
       typeof start_time !== "string" ||
       typeof end_time !== "string" ||
       typeof vehicle_number !== "string" ||
       !vehicle_number.trim()
     ) {
       return res.status(400).json({
-        error: "Provide a valid slot, time range, and vehicle number.",
-        message: "Provide a valid slot, time range, and vehicle number.",
+        error: "Provide a valid time range and vehicle plate number.",
+        message: "Provide a valid time range and vehicle plate number.",
       });
     }
 
     const start = Date.parse(start_time);
     const end = Date.parse(end_time);
 
-    // Allow a 5-minute grace window so booking "right now" never fails due to minor clock drift
     if (
       !Number.isFinite(start) ||
       !Number.isFinite(end) ||
@@ -184,25 +242,67 @@ router.post("/", authorizeRoles("client"), async (req, res, next) => {
       start < Date.now() - 5 * 60 * 1000
     ) {
       return res.status(400).json({
-        error: "End time must be after start time, and start time cannot be in the past.",
-        message: "End time must be after start time, and start time cannot be in the past.",
+        error:
+          "End time must be after start time, and start time cannot be in the past.",
+        message:
+          "End time must be after start time, and start time cannot be in the past.",
       });
     }
 
-    const slot = await db.get(
-      `
-        SELECT ps.*, pl.price_per_hour
-        FROM parking_slots ps
-        JOIN parking_locations pl ON pl.id = ps.parking_location_id
-        WHERE ps.id = ?
-      `,
-      [slotId]
-    );
+    let slot = null;
+    const requestedSlotId = getPositiveId(parking_slot_id);
+    const requestedLocationId = getPositiveId(parking_location_id);
 
-    if (!slot) {
-      return res.status(404).json({
-        error: "Parking slot not found.",
-        message: "Parking slot not found.",
+    if (requestedSlotId) {
+      slot = await db.get(
+        `
+          SELECT ps.*, pl.price_per_hour
+          FROM parking_slots ps
+          JOIN parking_locations pl ON pl.id = ps.parking_location_id
+          WHERE ps.id = ?
+        `,
+        [requestedSlotId]
+      );
+
+      if (!slot) {
+        return res.status(404).json({
+          error: "Parking slot not found.",
+          message: "Parking slot not found.",
+        });
+      }
+
+      const slotVehicleType = String(slot.vehicle_type || "mobil").toLowerCase();
+      if (slotVehicleType !== normalizedVehicleType) {
+        return res.status(400).json({
+          error: `Slot ${slot.slot_number} is designated for ${slotVehicleType} vehicles, not ${normalizedVehicleType}.`,
+          message: `Slot ${slot.slot_number} is designated for ${slotVehicleType} vehicles, not ${normalizedVehicleType}.`,
+        });
+      }
+    } else if (requestedLocationId) {
+      slot = await db.get(
+        `
+          SELECT ps.*, pl.price_per_hour
+          FROM parking_slots ps
+          JOIN parking_locations pl ON pl.id = ps.parking_location_id
+          WHERE ps.parking_location_id = ?
+            AND ps.status = 'available'
+            AND ps.vehicle_type = ?
+          ORDER BY ps.slot_number
+          LIMIT 1
+        `,
+        [requestedLocationId, normalizedVehicleType]
+      );
+
+      if (!slot) {
+        return res.status(409).json({
+          error: `No available ${normalizedVehicleType} slots at this location.`,
+          message: `No available ${normalizedVehicleType} slots at this location.`,
+        });
+      }
+    } else {
+      return res.status(400).json({
+        error: "Please select an available parking slot.",
+        message: "Please select an available parking slot.",
       });
     }
 
@@ -223,7 +323,7 @@ router.post("/", authorizeRoles("client"), async (req, res, next) => {
           AND end_time > ?
         LIMIT 1
       `,
-      [slotId, end_time, start_time]
+      [slot.id, end_time, start_time]
     );
 
     if (conflictingReservation) {
@@ -241,14 +341,22 @@ router.post("/", authorizeRoles("client"), async (req, res, next) => {
           start_time,
           end_time,
           vehicle_number,
+          vehicle_type,
           status
         )
-        VALUES (?, ?, ?, ?, ?, 'confirmed')
+        VALUES (?, ?, ?, ?, ?, ?, 'confirmed')
       `,
-      [req.user.id, slotId, start_time, end_time, vehicle_number.trim()]
+      [
+        req.user.id,
+        slot.id,
+        start_time,
+        end_time,
+        vehicle_number.trim(),
+        normalizedVehicleType,
+      ]
     );
 
-    await syncSlotAvailability(slotId);
+    await syncSlotAvailability(slot.id);
 
     const reservation = await db.get(
       `
@@ -259,7 +367,7 @@ router.post("/", authorizeRoles("client"), async (req, res, next) => {
     );
 
     res.status(201).json({
-      message: "Reservation created.",
+      message: "Reservation created. Complete QRIS payment to finalize.",
       reservation,
     });
   } catch (error) {
@@ -268,7 +376,7 @@ router.post("/", authorizeRoles("client"), async (req, res, next) => {
   }
 });
 
-// PUT /api/reservations/:id/cancel (client)
+// PUT /api/reservations/:id/cancel (client cancels own unpaid reservation)
 router.put("/:id/cancel", authorizeRoles("client"), async (req, res, next) => {
   try {
     const id = getPositiveId(req.params.id);
@@ -293,11 +401,15 @@ router.put("/:id/cancel", authorizeRoles("client"), async (req, res, next) => {
 
     if (reservation.status !== "confirmed") {
       return res.status(409).json({
-        error: "Only unpaid confirmed reservations can be cancelled.",
-        message: "Only unpaid confirmed reservations can be cancelled.",
+        error: "Only unpaid reservations can be cancelled.",
+        message: "Only unpaid reservations can be cancelled.",
       });
     }
 
+    await db.run(
+      "UPDATE payments SET payment_status = 'failed' WHERE reservation_id = ? AND payment_status = 'pending'",
+      [id]
+    );
     await db.run("UPDATE reservations SET status = 'cancelled' WHERE id = ?", [
       id,
     ]);
@@ -308,6 +420,55 @@ router.put("/:id/cancel", authorizeRoles("client"), async (req, res, next) => {
     res.json({
       message: "Reservation cancelled.",
       reservation: updated,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// DELETE /api/reservations/:id (client deletes own unpaid/cancelled/completed reservation — Evaluasi 6)
+router.delete("/:id", authorizeRoles("client"), async (req, res, next) => {
+  try {
+    const id = getPositiveId(req.params.id);
+    if (!id) {
+      return res.status(400).json({
+        error: "Invalid reservation ID.",
+        message: "Invalid reservation ID.",
+      });
+    }
+
+    const reservation = await db.get(
+      "SELECT * FROM reservations WHERE id = ? AND user_id = ?",
+      [id, req.user.id]
+    );
+
+    if (!reservation) {
+      return res.status(404).json({
+        error: "Reservation not found or does not belong to your account.",
+        message: "Reservation not found or does not belong to your account.",
+      });
+    }
+
+    if (reservation.status === "paid") {
+      return res.status(409).json({
+        error:
+          "Active paid reservations cannot be deleted until parking is completed.",
+        message:
+          "Active paid reservations cannot be deleted until parking is completed.",
+      });
+    }
+
+    const slotId = reservation.parking_slot_id;
+    await db.run("DELETE FROM payments WHERE reservation_id = ?", [id]);
+    await db.run("DELETE FROM reservations WHERE id = ? AND user_id = ?", [
+      id,
+      req.user.id,
+    ]);
+    await syncSlotAvailability(slotId);
+
+    res.json({
+      message: "Reservation deleted successfully.",
+      deletedId: id,
     });
   } catch (error) {
     next(error);

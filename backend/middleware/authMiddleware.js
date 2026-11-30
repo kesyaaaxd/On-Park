@@ -26,7 +26,14 @@ async function authenticateToken(req, res, next) {
 
     const user = await db.get(
       `
-        SELECT id, username, full_name, role
+        SELECT
+          id,
+          username,
+          full_name,
+          email,
+          photo_url,
+          must_change_password,
+          role
         FROM users
         WHERE id = ?
       `,
@@ -45,6 +52,10 @@ async function authenticateToken(req, res, next) {
       username: user.username,
       full_name: user.full_name,
       fullName: user.full_name,
+      email: user.email || "",
+      photo_url: user.photo_url || null,
+      photoUrl: user.photo_url || null,
+      mustChangePassword: Boolean(user.must_change_password),
       role: user.role,
     };
 
