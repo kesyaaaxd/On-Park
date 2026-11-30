@@ -115,7 +115,7 @@ router.post("/suggest-spot", async (req, res) => {
               { role: "system", content: systemPrompt },
               { role: "user", content: userPrompt },
             ],
-            temperature: 0.2,
+            temperature: 0.7,
             max_tokens: 500,
             reasoning:{
               enabled:false,
