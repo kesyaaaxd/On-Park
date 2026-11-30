@@ -9,9 +9,7 @@ const router = express.Router();
 router.use(authenticateToken);
 
 const DEFAULT_MODELS = [
-  process.env.OPENROUTER_MODEL || "google/gemma-3-27b-it:free",
-  "meta-llama/llama-3.3-70b-instruct:free",
-  "mistralai/mistral-small-3.1-24b-instruct:free",
+  process.env.OPENROUTER_MODEL || "nvidia/nemotron-3.5-super-vl:free",
 ];
 
 function createOpenRouterClient() {
