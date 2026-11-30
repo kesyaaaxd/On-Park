@@ -116,7 +116,10 @@ router.post("/suggest-spot", async (req, res) => {
               { role: "user", content: userPrompt },
             ],
             temperature: 0.2,
-            max_tokens: 220,
+            max_tokens: 500,
+            reasoning:{
+              enabled:false,
+            }
           },
           { signal: controller.signal }
         );
@@ -125,11 +128,12 @@ router.post("/suggest-spot", async (req, res) => {
 
         console.log("AI raw response:", JSON.stringify(completion.choices?.[0]?.message));
 
+        const message = completion.choices?.[0]?.message;
+
         const suggestion =
-          completion.choices?.[0]?.message?.content?.trim() || "";
-        if (!suggestion) {
-          throw new Error("Empty AI response");
-        }
+          typeof message?.content === "string"
+            ? message.content.trim()
+            : "";
 
         const latencyMs = Date.now() - startTime;
         console.log("AI call:", {
