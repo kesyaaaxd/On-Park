@@ -1,10 +1,9 @@
-// app/login.js — Phone-optimized Sign In & Register screen (Week 13 S49).
-// Uses autoCapitalize="none", autoCorrect={false}, secureTextEntry, Next -> Go focus chain,
-// busy state button, and inline field errors (never pop-up Alerts).
+// app/login.js — Phone-optimized Sign In screen with Admin Contact Notice (Evaluasi 2).
 import { useRef, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -30,8 +29,6 @@ export default function LoginScreen() {
   const { signIn } = useAuth();
   const { next } = useLocalSearchParams();
 
-  const [isRegister, setIsRegister] = useState(false);
-  const [fullName, setFullName] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
 
@@ -40,7 +37,6 @@ export default function LoginScreen() {
   const [serverError, setServerError] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const usernameRef = useRef(null);
   const passwordRef = useRef(null);
 
   async function handleSubmit() {
@@ -50,38 +46,24 @@ export default function LoginScreen() {
     if (!username.trim()) {
       setUsernameError("Username is required.");
       hasError = true;
-    } else if (isRegister && username.trim().length < 3) {
-      setUsernameError("Username must be at least 3 characters.");
-      hasError = true;
     }
-
     if (!password) {
       setPasswordError("Password is required.");
       hasError = true;
-    } else if (isRegister && password.length < 6) {
-      setPasswordError("Password must be at least 6 characters.");
-      hasError = true;
     }
-
     if (hasError) return;
 
     setServerError(null);
     setIsSubmitting(true);
 
     try {
-      const path = isRegister ? "/api/auth/register" : "/api/auth/login";
-      const body = isRegister
-        ? {
-            username: username.trim(),
-            password,
-            fullName: fullName.trim() || username.trim(),
-          }
-        : {
-            username: username.trim(),
-            password,
-          };
-
-      const data = await apiFetch(path, { method: "POST", body });
+      const data = await apiFetch("/api/auth/login", {
+        method: "POST",
+        body: {
+          username: username.trim(),
+          password,
+        },
+      });
       await signIn(data.token, data.user);
 
       const destination =
@@ -94,15 +76,6 @@ export default function LoginScreen() {
     }
   }
 
-  function fillDemoClient() {
-    setIsRegister(false);
-    setUsername("client01");
-    setPassword("client123");
-    setUsernameError(null);
-    setPasswordError(null);
-    setServerError(null);
-  }
-
   const cardStyle = getNeuCardStyle(colors);
   const insetStyle = getNeuInsetStyle(colors);
 
@@ -111,9 +84,7 @@ export default function LoginScreen() {
       style={{ flex: 1, backgroundColor: colors.bg }}
       behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
-      <Stack.Screen
-        options={{ title: isRegister ? "Create Account" : "Sign In" }}
-      />
+      <Stack.Screen options={{ title: "Sign In" }} />
 
       <ScrollView
         keyboardShouldPersistTaps="handled"
@@ -134,40 +105,20 @@ export default function LoginScreen() {
               ON PARK
             </Text>
             <Text style={[styles.brandSub, { color: colors.textMuted }]}>
-              {isRegister
-                ? "Create your client parking account"
-                : "Sign in to reserve and pay on your phone"}
+              Sign in to reserve slots and pay via QRIS
             </Text>
           </View>
-
-          {isRegister && (
-            <View style={styles.fieldBlock}>
-              <Text style={[styles.label, { color: colors.text }]}>
-                FULL NAME
-              </Text>
-              <TextInput
-                value={fullName}
-                onChangeText={setFullName}
-                placeholder="e.g. Vanya Ester"
-                placeholderTextColor={colors.textSoft}
-                returnKeyType="next"
-                onSubmitEditing={() => usernameRef.current?.focus()}
-                style={[insetStyle, styles.input, { color: colors.text }]}
-              />
-            </View>
-          )}
 
           <View style={styles.fieldBlock}>
             <Text style={[styles.label, { color: colors.text }]}>USERNAME</Text>
             <TextInput
-              ref={usernameRef}
               value={username}
               onChangeText={(text) => {
                 setUsername(text);
                 setUsernameError(null);
                 setServerError(null);
               }}
-              placeholder="e.g. client01"
+              placeholder="Enter your username"
               placeholderTextColor={colors.textSoft}
               autoCapitalize="none"
               autoCorrect={false}
@@ -178,7 +129,10 @@ export default function LoginScreen() {
                 insetStyle,
                 styles.input,
                 { color: colors.text },
-                usernameError && { borderColor: colors.danger, borderWidth: 1.5 },
+                usernameError && {
+                  borderColor: colors.danger,
+                  borderWidth: 1.5,
+                },
               ]}
             />
             {usernameError && (
@@ -198,7 +152,7 @@ export default function LoginScreen() {
                 setPasswordError(null);
                 setServerError(null);
               }}
-              placeholder="Enter password"
+              placeholder="Enter your password"
               placeholderTextColor={colors.textSoft}
               secureTextEntry
               textContentType="password"
@@ -209,7 +163,10 @@ export default function LoginScreen() {
                 insetStyle,
                 styles.input,
                 { color: colors.text },
-                passwordError && { borderColor: colors.danger, borderWidth: 1.5 },
+                passwordError && {
+                  borderColor: colors.danger,
+                  borderWidth: 1.5,
+                },
               ]}
             />
             {passwordError && (
@@ -232,21 +189,6 @@ export default function LoginScreen() {
             </View>
           )}
 
-          {!isRegister && (
-            <Pressable
-              hitSlop={8}
-              onPress={fillDemoClient}
-              style={[
-                styles.demoChip,
-                { backgroundColor: colors.surfaceInset },
-              ]}
-            >
-              <Text style={[styles.demoChipText, { color: colors.textMuted }]}>
-                Tap to fill demo client (client01 / client123)
-              </Text>
-            </Pressable>
-          )}
-
           <Pressable
             disabled={isSubmitting}
             onPress={handleSubmit}
@@ -259,31 +201,56 @@ export default function LoginScreen() {
             {isSubmitting ? (
               <ActivityIndicator color="#FFFFFF" />
             ) : (
-              <Text style={styles.submitBtnText}>
-                {isRegister ? "CREATE ACCOUNT" : "SIGN IN"}
-              </Text>
+              <Text style={styles.submitBtnText}>SIGN IN</Text>
             )}
           </Pressable>
 
           <Pressable
             hitSlop={12}
-            onPress={() => {
-              setIsRegister(!isRegister);
-              setUsernameError(null);
-              setPasswordError(null);
-              setServerError(null);
-            }}
+            onPress={() =>
+              router.push({
+                pathname: "/register",
+                params: next ? { next } : {},
+              })
+            }
             style={styles.switchRow}
           >
             <Text style={{ color: colors.textMuted, fontSize: 14 }}>
-              {isRegister
-                ? "Already have an account? "
-                : "Don't have an account? "}
+              Don&apos;t have a client account?{" "}
               <Text style={{ color: colors.accentStrong, fontWeight: "700" }}>
-                {isRegister ? "Sign In" : "Create Account"}
+                Create Account
               </Text>
             </Text>
           </Pressable>
+
+          {/* Administrator Contact Notice (Evaluasi 2C) */}
+          <View style={[insetStyle, styles.adminNoticeBox]}>
+            <Text
+              style={[styles.adminNoticeTitle, { color: colors.accentStrong }]}
+            >
+              🛡️ ADMINISTRATOR ACCESS
+            </Text>
+            <Text style={[styles.adminNoticeBody, { color: colors.text }]}>
+              To be administrator you can contact{" "}
+              <Text
+                onPress={() =>
+                  Linking.openURL("mailto:official.onpark7@gmail.com")
+                }
+                style={{
+                  color: colors.accentStrong,
+                  fontWeight: "800",
+                  textDecorationLine: "underline",
+                }}
+              >
+                official.onpark7@gmail.com
+              </Text>
+            </Text>
+            <Text style={{ fontSize: 12, color: colors.textMuted, lineHeight: 17 }}>
+              Our team verifies administrator requests internally and provides a
+              verified account. Once issued, sign in and update your password in
+              Profile &amp; Settings.
+            </Text>
+          </View>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -302,7 +269,7 @@ const styles = StyleSheet.create({
   },
   brandCenter: {
     alignItems: "center",
-    marginBottom: spacing.sm,
+    marginBottom: spacing.xs,
   },
   logoBadge: {
     width: 64,
@@ -347,16 +314,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "600",
   },
-  demoChip: {
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderRadius: radius.sm,
-    alignItems: "center",
-  },
-  demoChipText: {
-    fontSize: 12.5,
-    fontWeight: "600",
-  },
   submitBtn: {
     minHeight: touchTarget,
     borderRadius: radius.sm,
@@ -374,6 +331,20 @@ const styles = StyleSheet.create({
     minHeight: 40,
     alignItems: "center",
     justifyContent: "center",
+  },
+  adminNoticeBox: {
+    padding: spacing.md,
+    gap: 5,
+    marginTop: 4,
+  },
+  adminNoticeTitle: {
+    fontSize: 11.5,
+    fontWeight: "800",
+    letterSpacing: 0.6,
+  },
+  adminNoticeBody: {
+    fontSize: 13,
+    fontWeight: "600",
   },
   pressed: {
     opacity: 0.75,

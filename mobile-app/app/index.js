@@ -1,17 +1,25 @@
-// app/index.js — Main Parking Location List ("/"), FlatList + City Chips + AI Spot Assistant.
+// app/index.js — Main Parking Location List ("/"): Image Previews + Real Map + City Chips.
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { Stack, router } from "expo-router";
+import MobileMap from "../components/MobileMap";
 import { API_URL } from "../lib/config";
-import { AuthError, apiFetch } from "../lib/api";
+import {
+  DEFAULT_LOCATION_IMAGE,
+  apiFetch,
+  extractCityLabel,
+  getInitials,
+} from "../lib/api";
 import { useAuth } from "../lib/auth";
 import {
   getNeuCardStyle,
@@ -42,31 +50,25 @@ function SlowServerHint() {
 
 export default function LocationListScreen() {
   const { colors, mode, toggleTheme } = useTheme();
-  const { token, user, signOut } = useAuth();
+  const { token, user } = useAuth();
 
   const [locations, setLocations] = useState([]);
   const [selectedCity, setSelectedCity] = useState("");
+  const [searchText, setSearchText] = useState("");
+  const [showMap, setShowMap] = useState(true);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState(null);
 
-  // AI Spot Assistant state (empty | loading | success | error)
-  const [aiState, setAiState] = useState("empty");
-  const [aiSuggestion, setAiSuggestion] = useState("");
-  const [aiError, setAiError] = useState("");
-
   const loadLocations = useCallback(async () => {
     setError(null);
     try {
-      const query = selectedCity
-        ? `?city=${encodeURIComponent(selectedCity)}`
-        : "";
-      const data = await apiFetch(`/api/parking-locations${query}`);
-      setLocations(data);
+      const data = await apiFetch("/api/parking-locations");
+      setLocations(Array.isArray(data) ? data : []);
     } catch (err) {
       setError(err.message);
     }
-  }, [selectedCity]);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -85,42 +87,27 @@ export default function LocationListScreen() {
     setIsRefreshing(false);
   }
 
-  async function handleAskAi() {
-    if (!token) {
-      router.push("/login");
-      return;
-    }
-    setAiState("loading");
-    setAiError("");
-    try {
-      const data = await apiFetch("/api/ai/suggest-spot", {
-        method: "POST",
-        token,
-        body: {
-          preference: selectedCity
-            ? `Recommend the best available parking spot in ${selectedCity}.`
-            : "Recommend the best available parking spot right now.",
-          duration_hours: 2,
-        },
-      });
-      setAiSuggestion(data.suggestion);
-      setAiState("success");
-    } catch (err) {
-      if (err instanceof AuthError) {
-        await signOut();
-        router.push("/login");
-        return;
-      }
-      setAiError(
-        err.message || "Could not generate AI suggestion right now."
-      );
-      setAiState("error");
-    }
-  }
+  const cities = [
+    "",
+    ...Array.from(
+      new Set(locations.map((loc) => extractCityLabel(loc.address)))
+    ),
+  ];
 
-  const cities = ["", "Jakarta", "Tangerang", "Bekasi"];
+  const filteredLocations = locations.filter((loc) => {
+    const cityMatch =
+      !selectedCity || extractCityLabel(loc.address) === selectedCity;
+    const q = searchText.trim().toLowerCase();
+    const searchMatch =
+      !q ||
+      String(loc.name).toLowerCase().includes(q) ||
+      String(loc.address).toLowerCase().includes(q);
+    return cityMatch && searchMatch;
+  });
+
   const cardStyle = getNeuCardStyle(colors);
   const insetStyle = getNeuInsetStyle(colors);
+  const displayName = user?.fullName || user?.username || "";
 
   const headerRight = (
     <View style={styles.headerActions}>
@@ -132,7 +119,7 @@ export default function LocationListScreen() {
         <Text style={{ fontSize: 15 }}>{mode === "dark" ? "☀️" : "🌙"}</Text>
       </Pressable>
 
-      {token ? (
+      {token && user ? (
         <>
           <Pressable
             hitSlop={12}
@@ -140,17 +127,41 @@ export default function LocationListScreen() {
             style={[styles.headerPill, { backgroundColor: colors.accent }]}
           >
             <Text style={[styles.headerPillText, { color: colors.accentText }]}>
-              My Bookings
+              Bookings
             </Text>
           </Pressable>
+
           <Pressable
             hitSlop={12}
-            onPress={signOut}
-            style={[styles.headerPill, { backgroundColor: colors.surface }]}
+            onPress={() => router.push("/profile")}
+            style={[
+              styles.profileAvatarPill,
+              { backgroundColor: colors.surface },
+            ]}
           >
-            <Text style={[styles.headerPillText, { color: colors.text }]}>
-              Logout
-            </Text>
+            {user.photoUrl ? (
+              <Image
+                source={{ uri: user.photoUrl }}
+                style={styles.headerAvatarImg}
+              />
+            ) : (
+              <View
+                style={[
+                  styles.headerAvatarInitials,
+                  { backgroundColor: colors.accent },
+                ]}
+              >
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: "800",
+                    color: colors.accentText,
+                  }}
+                >
+                  {getInitials(displayName)}
+                </Text>
+              </View>
+            )}
           </Pressable>
         </>
       ) : (
@@ -205,80 +216,53 @@ export default function LocationListScreen() {
   } else {
     content = (
       <FlatList
-        data={locations}
+        data={filteredLocations}
         keyExtractor={(item) => String(item.id)}
         ListHeaderComponent={
           <View style={styles.listHeaderWrap}>
             {user && (
               <Text style={[styles.greeting, { color: colors.text }]}>
-                Welcome, {user.username}! 👋
+                Welcome, {displayName}! 👋
               </Text>
             )}
 
-            {/* AI Spot Recommender Card */}
-            <View style={[cardStyle, styles.aiCard]}>
-              <View style={styles.aiHeaderRow}>
-                <Text style={[styles.aiTitle, { color: colors.text }]}>
-                  ✨ Smart Spot Recommender
-                </Text>
-                <View
-                  style={[
-                    styles.aiBadge,
-                    { backgroundColor: colors.aiSoft },
-                  ]}
-                >
-                  <Text
-                    style={[styles.aiBadgeText, { color: colors.aiAccent }]}
-                  >
-                    AI-generated
-                  </Text>
-                </View>
-              </View>
-
-              <Text style={[styles.aiSub, { color: colors.textMuted }]}>
-                Get a quick parking recommendation from live occupancy &amp;
-                rates.
-              </Text>
+            <View style={styles.searchAndMapRow}>
+              <TextInput
+                value={searchText}
+                onChangeText={setSearchText}
+                placeholder="Search location or street…"
+                placeholderTextColor={colors.textSoft}
+                style={[insetStyle, styles.searchInput, { color: colors.text }]}
+              />
 
               <Pressable
-                disabled={aiState === "loading"}
-                onPress={handleAskAi}
-                style={({ pressed }) => [
-                  styles.aiBtn,
-                  { backgroundColor: colors.accent },
-                  (pressed || aiState === "loading") && styles.pressed,
+                onPress={() => setShowMap((v) => !v)}
+                style={[
+                  styles.mapToggleBtn,
+                  {
+                    backgroundColor: showMap ? colors.accent : colors.surface,
+                  },
                 ]}
               >
-                {aiState === "loading" ? (
-                  <ActivityIndicator color={colors.accentText} />
-                ) : (
-                  <Text
-                    style={[styles.aiBtnText, { color: colors.accentText }]}
-                  >
-                    {token ? "Suggest Best Spot" : "Log in for AI Suggestion"}
-                  </Text>
-                )}
-              </Pressable>
-
-              {aiState === "error" && (
-                <Text style={[styles.aiError, { color: colors.danger }]}>
-                  {aiError}
+                <Text
+                  style={{
+                    fontSize: 12.5,
+                    fontWeight: "800",
+                    color: showMap ? colors.accentText : colors.text,
+                  }}
+                >
+                  {showMap ? "Hide Map" : "Show Map"}
                 </Text>
-              )}
-
-              {aiState === "success" && Boolean(aiSuggestion) && (
-                <View style={[insetStyle, styles.aiResultBox]}>
-                  <Text
-                    style={[styles.aiResultLabel, { color: colors.aiAccent }]}
-                  >
-                    AI-generated recommendation:
-                  </Text>
-                  <Text style={[styles.aiResultText, { color: colors.text }]}>
-                    {aiSuggestion}
-                  </Text>
-                </View>
-              )}
+              </Pressable>
             </View>
+
+            {showMap && filteredLocations.length > 0 && (
+              <MobileMap
+                locations={filteredLocations}
+                height={205}
+                onSelectLocation={(locId) => router.push(`/location/${locId}`)}
+              />
+            )}
           </View>
         }
         renderItem={({ item }) => (
@@ -290,49 +274,80 @@ export default function LocationListScreen() {
               pressed && styles.pressed,
             ]}
           >
-            <View style={styles.cardTopRow}>
-              <View
-                style={[
-                  styles.iconTile,
-                  { backgroundColor: colors.surfaceInset },
-                ]}
-              >
-                <Text style={{ fontSize: 20 }}>🅿️</Text>
+            <Image
+              source={{ uri: item.image_url || DEFAULT_LOCATION_IMAGE }}
+              style={styles.cardImage}
+              resizeMode="cover"
+            />
+
+            <View style={styles.cardBody}>
+              <View style={styles.cardTopRow}>
+                <Text style={[styles.cardName, { color: colors.text }]}>
+                  {item.name}
+                </Text>
+                <View
+                  style={[
+                    styles.cityBadge,
+                    { backgroundColor: colors.surfaceInset },
+                  ]}
+                >
+                  <Text
+                    style={[styles.cityBadgeText, { color: colors.textMuted }]}
+                  >
+                    {extractCityLabel(item.address)}
+                  </Text>
+                </View>
               </View>
-              <View
-                style={[
-                  styles.cityBadge,
-                  { backgroundColor: colors.surfaceInset },
-                ]}
+
+              <Text
+                numberOfLines={2}
+                style={{ fontSize: 12.5, color: colors.textMuted }}
               >
-                <Text style={[styles.cityBadgeText, { color: colors.textMuted }]}>
-                  {item.address}
+                📍 {item.address}
+              </Text>
+
+              <View style={styles.vehicleRow}>
+                <View
+                  style={[
+                    styles.vehiclePill,
+                    { backgroundColor: colors.surfaceInset },
+                  ]}
+                >
+                  <Text style={[styles.vehiclePillText, { color: colors.text }]}>
+                    🚗 {item.available_mobil_slots ?? 0} Mobil open
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.vehiclePill,
+                    { backgroundColor: colors.surfaceInset },
+                  ]}
+                >
+                  <Text style={[styles.vehiclePillText, { color: colors.text }]}>
+                    🏍️ {item.available_motor_slots ?? 0} Motor open
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.cardMetaRow}>
+                <Text
+                  style={[
+                    styles.availText,
+                    {
+                      color:
+                        Number(item.available_slots) > 0
+                          ? colors.success
+                          : colors.danger,
+                    },
+                  ]}
+                >
+                  ● {item.available_slots} /{" "}
+                  {item.slot_count ?? item.total_slots} total open
+                </Text>
+                <Text style={[styles.priceText, { color: colors.text }]}>
+                  Rp {Number(item.price_per_hour).toLocaleString("id-ID")}/hr
                 </Text>
               </View>
-            </View>
-
-            <Text style={[styles.cardName, { color: colors.text }]}>
-              {item.name}
-            </Text>
-
-            <View style={styles.cardMetaRow}>
-              <Text
-                style={[
-                  styles.availText,
-                  {
-                    color:
-                      Number(item.available_slots) > 0
-                        ? colors.success
-                        : colors.danger,
-                  },
-                ]}
-              >
-                ● {item.available_slots} / {item.slot_count ?? item.total_slots}{" "}
-                slots open
-              </Text>
-              <Text style={[styles.priceText, { color: colors.text }]}>
-                Rp {Number(item.price_per_hour).toLocaleString("id-ID")}/hr
-              </Text>
             </View>
           </Pressable>
         )}
@@ -340,7 +355,7 @@ export default function LocationListScreen() {
         ListEmptyComponent={
           <View style={styles.center}>
             <Text style={[styles.statusText, { color: colors.textMuted }]}>
-              No parking locations found in this city yet.
+              No parking locations match your filter yet.
             </Text>
           </View>
         }
@@ -355,7 +370,6 @@ export default function LocationListScreen() {
     <View style={[styles.screen, { backgroundColor: colors.bg }]}>
       <Stack.Screen options={{ headerRight: () => headerRight }} />
 
-      {/* Tappable City Filter Chips (Week 12 S48 thumb-friendly chips) */}
       <View style={styles.chipsWrapper}>
         <ScrollView
           horizontal
@@ -409,21 +423,41 @@ const styles = StyleSheet.create({
   headerActions: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.sm,
+    gap: spacing.xs + 2,
   },
   headerPill: {
     minHeight: 36,
-    paddingHorizontal: 12,
+    paddingHorizontal: 11,
     borderRadius: radius.full,
     alignItems: "center",
     justifyContent: "center",
   },
   headerPillText: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: "700",
   },
+  profileAvatarPill: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.full,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  headerAvatarImg: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.full,
+  },
+  headerAvatarInitials: {
+    width: 32,
+    height: 32,
+    borderRadius: radius.full,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   chipsWrapper: {
-    paddingVertical: spacing.sm,
+    paddingVertical: spacing.xs + 2,
   },
   chipsScroll: {
     paddingHorizontal: spacing.md,
@@ -431,7 +465,7 @@ const styles = StyleSheet.create({
   },
   chip: {
     minHeight: 40,
-    paddingHorizontal: 16,
+    paddingHorizontal: 15,
     borderRadius: radius.full,
     borderWidth: 1,
     alignItems: "center",
@@ -443,100 +477,79 @@ const styles = StyleSheet.create({
   },
   listContent: {
     padding: spacing.md,
-    paddingBottom: spacing.lg * 2,
+    paddingBottom: spacing.lg * 4,
   },
   listHeaderWrap: {
     marginBottom: spacing.md,
-    gap: spacing.sm,
+    gap: spacing.sm + 2,
   },
   greeting: {
     fontSize: 18,
     fontWeight: "800",
-    marginBottom: 4,
   },
-  aiCard: {
-    padding: spacing.md,
-    gap: spacing.sm,
-  },
-  aiHeaderRow: {
+  searchAndMapRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
     gap: spacing.sm,
+    alignItems: "center",
   },
-  aiTitle: {
-    fontSize: 15,
-    fontWeight: "800",
+  searchInput: {
+    flex: 1,
+    minHeight: 44,
+    paddingHorizontal: 14,
+    fontSize: 14,
   },
-  aiBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: radius.full,
-  },
-  aiBadgeText: {
-    fontSize: 11,
-    fontWeight: "700",
-  },
-  aiSub: {
-    fontSize: 13,
-  },
-  aiBtn: {
-    minHeight: touchTarget,
+  mapToggleBtn: {
+    minHeight: 44,
+    paddingHorizontal: 13,
     borderRadius: radius.sm,
     alignItems: "center",
     justifyContent: "center",
-    marginTop: 4,
-  },
-  aiBtnText: {
-    fontSize: 14,
-    fontWeight: "700",
-  },
-  aiError: {
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  aiResultBox: {
-    padding: spacing.md,
-    marginTop: 4,
-    gap: 4,
-  },
-  aiResultLabel: {
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  aiResultText: {
-    fontSize: 14,
-    lineHeight: 20,
   },
   locationCard: {
+    overflow: "hidden",
+  },
+  cardImage: {
+    width: "100%",
+    height: 148,
+  },
+  cardBody: {
     padding: spacing.md,
-    gap: spacing.sm,
+    gap: spacing.xs + 4,
   },
   cardTopRow: {
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "center",
+    alignItems: "flex-start",
+    gap: spacing.sm,
   },
-  iconTile: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.sm,
-    alignItems: "center",
-    justifyContent: "center",
+  cardName: {
+    flex: 1,
+    fontSize: 17,
+    fontWeight: "800",
   },
   cityBadge: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: radius.full,
   },
   cityBadgeText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: "700",
   },
-  cardName: {
-    fontSize: 17,
-    fontWeight: "800",
+  vehicleRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
     marginTop: 2,
+  },
+  vehiclePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.full,
+  },
+  vehiclePillText: {
+    fontSize: 12,
+    fontWeight: "700",
   },
   cardMetaRow: {
     flexDirection: "row",

@@ -1,6 +1,4 @@
-// app/book/[id].js — Phone-comfortable Booking Form (Week 13 S49).
-// Features: isRestoring guard, Redirect when logged out, tap-instead-of-type slot/date/duration
-// steppers (48pt + hitSlop), keyboard-safe ScrollView, inline field errors, busy button, 401 -> login.
+// app/book/[id].js — Phone-comfortable Booking Form with Vehicle Type (Motor / Mobil).
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -20,7 +18,7 @@ import {
   useLocalSearchParams,
 } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { AuthError, apiFetch } from "../../lib/api";
+import { AuthError, apiFetch, formatVehicleLabel } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import {
   getNeuCardStyle,
@@ -44,7 +42,11 @@ function buildDayOptions() {
 }
 
 export default function BookSlotScreen() {
-  const { id, slotId: preselectedSlotId } = useLocalSearchParams();
+  const {
+    id,
+    slotId: preselectedSlotId,
+    vehicleType: preselectedVehicleType,
+  } = useLocalSearchParams();
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const { token, user, isRestoring, signOut } = useAuth();
@@ -53,7 +55,10 @@ export default function BookSlotScreen() {
   const defaultHour = Math.min(22, new Date().getHours() + 1);
 
   const [location, setLocation] = useState(null);
-  const [availableSlots, setAvailableSlots] = useState([]);
+  const [allOpenSlots, setAllOpenSlots] = useState([]);
+  const [vehicleType, setVehicleType] = useState(
+    preselectedVehicleType === "motor" ? "motor" : "mobil"
+  );
   const [selectedSlotId, setSelectedSlotId] = useState(
     preselectedSlotId ? Number(preselectedSlotId) : null
   );
@@ -81,17 +86,21 @@ export default function BookSlotScreen() {
       ]);
       setLocation(locData);
       const openSlots = slotsData.filter((s) => s.status === "available");
-      setAvailableSlots(openSlots);
-      setSelectedSlotId((prev) => {
-        if (prev && openSlots.some((s) => s.id === Number(prev))) {
-          return Number(prev);
+      setAllOpenSlots(openSlots);
+
+      if (preselectedSlotId) {
+        const picked = openSlots.find((s) => s.id === Number(preselectedSlotId));
+        if (picked) {
+          setVehicleType(
+            String(picked.vehicle_type || "mobil").toLowerCase()
+          );
+          setSelectedSlotId(picked.id);
         }
-        return openSlots[0]?.id ?? null;
-      });
+      }
     } catch (err) {
       setSubmitError(err.message);
     }
-  }, [id]);
+  }, [id, preselectedSlotId]);
 
   useEffect(() => {
     if (isRestoring || !token) return;
@@ -105,7 +114,16 @@ export default function BookSlotScreen() {
     };
   }, [isRestoring, token, loadBookingOptions]);
 
-  // Wait until SecureStore finishes restoring before deciding to redirect
+  // Filter open slots strictly by chosen vehicleType (Evaluasi 7B & 7C)
+  const matchingSlots = allOpenSlots.filter(
+    (s) => String(s.vehicle_type || "mobil").toLowerCase() === vehicleType
+  );
+
+  const activeSlotId =
+    selectedSlotId && matchingSlots.some((s) => s.id === selectedSlotId)
+      ? selectedSlotId
+      : matchingSlots[0]?.id ?? null;
+
   if (isRestoring) {
     return (
       <View style={[styles.center, { backgroundColor: colors.bg }]}>
@@ -132,7 +150,7 @@ export default function BookSlotScreen() {
           Client Booking Screen
         </Text>
         <Text style={{ color: colors.textMuted, textAlign: "center" }}>
-          Reservations are created with a client account (e.g. client01).
+          Reservations are created with a client account.
         </Text>
       </View>
     );
@@ -160,7 +178,6 @@ export default function BookSlotScreen() {
     const start = new Date(`${chosenDay.key}T00:00:00`);
     start.setHours(startHour, 0, 0, 0);
     if (start.getTime() < Date.now()) {
-      // Ensure booking starts slightly ahead of current moment if "Today" current hour is chosen
       start.setTime(Date.now() + 5 * 60 * 1000);
     }
     const end = new Date(start.getTime() + durationHours * 3600000);
@@ -171,8 +188,10 @@ export default function BookSlotScreen() {
     if (isSubmitting) return;
 
     let invalid = false;
-    if (!selectedSlotId) {
-      setSlotError("Please select an available slot.");
+    if (!activeSlotId) {
+      setSlotError(
+        `Please select an available ${formatVehicleLabel(vehicleType)} slot.`
+      );
       invalid = true;
     }
     if (!vehicleNumber.trim()) {
@@ -190,10 +209,11 @@ export default function BookSlotScreen() {
         method: "POST",
         token,
         body: {
-          parking_slot_id: selectedSlotId,
+          parking_slot_id: activeSlotId,
           start_time: startIso,
           end_time: endIso,
           vehicle_number: vehicleNumber.trim(),
+          vehicle_type: vehicleType,
         },
       });
       router.replace("/my-reservations");
@@ -234,20 +254,65 @@ export default function BookSlotScreen() {
         automaticallyAdjustKeyboardInsets
         contentContainerStyle={styles.scrollPage}
       >
-        {/* 1. Choose Slot */}
+        {/* 1. Choose Vehicle Type (Evaluasi 7B) */}
         <View style={[cardStyle, styles.sectionCard]}>
           <Text style={[styles.sectionTitle, { color: colors.text }]}>
-            1. Pick an Open Slot
+            1. Choose Vehicle Type
           </Text>
 
-          {availableSlots.length === 0 ? (
+          <View style={styles.dayRow}>
+            {[
+              { key: "mobil", label: "🚗 Mobil (Car)" },
+              { key: "motor", label: "🏍️ Motor" },
+            ].map((opt) => {
+              const active = vehicleType === opt.key;
+              return (
+                <Pressable
+                  key={opt.key}
+                  onPress={() => {
+                    setVehicleType(opt.key);
+                    setSelectedSlotId(null);
+                    setSlotError(null);
+                  }}
+                  style={[
+                    styles.vehicleTypeBtn,
+                    {
+                      backgroundColor: active
+                        ? colors.accent
+                        : colors.surfaceInset,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={{
+                      fontWeight: "800",
+                      fontSize: 14,
+                      color: active ? colors.accentText : colors.text,
+                    }}
+                  >
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        {/* 2. Choose Matching Open Slot */}
+        <View style={[cardStyle, styles.sectionCard]}>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            2. Pick an Open {formatVehicleLabel(vehicleType)} Slot
+          </Text>
+
+          {matchingSlots.length === 0 ? (
             <Text style={{ color: colors.danger, fontWeight: "600" }}>
-              No available slots right now at this location.
+              No available {formatVehicleLabel(vehicleType)} slots right now at
+              this location.
             </Text>
           ) : (
             <View style={styles.chipWrap}>
-              {availableSlots.map((slot) => {
-                const active = selectedSlotId === slot.id;
+              {matchingSlots.map((slot) => {
+                const active = activeSlotId === slot.id;
                 return (
                   <Pressable
                     key={slot.id}
@@ -284,10 +349,10 @@ export default function BookSlotScreen() {
           )}
         </View>
 
-        {/* 2. Choose Date & Steppers (Tap instead of type) */}
+        {/* 3. Choose Date & Steppers */}
         <View style={[cardStyle, styles.sectionCard]}>
           <Text style={[styles.sectionTitle, { color: colors.text }]}>
-            2. Date &amp; Duration
+            3. Date &amp; Duration
           </Text>
 
           <View style={styles.dayRow}>
@@ -395,10 +460,10 @@ export default function BookSlotScreen() {
           </View>
         </View>
 
-        {/* 3. Vehicle Number */}
+        {/* 4. Vehicle Number */}
         <View style={[cardStyle, styles.sectionCard]}>
           <Text style={[styles.sectionTitle, { color: colors.text }]}>
-            3. Vehicle Plate Number
+            4. {formatVehicleLabel(vehicleType)} Plate Number
           </Text>
           <TextInput
             value={vehicleNumber}
@@ -406,7 +471,9 @@ export default function BookSlotScreen() {
               setVehicleNumber(text);
               setVehicleError(null);
             }}
-            placeholder="e.g. B 1234 ABC"
+            placeholder={
+              vehicleType === "motor" ? "e.g. B 4567 XYZ" : "e.g. B 1234 ABC"
+            }
             placeholderTextColor={colors.textSoft}
             autoCapitalize="characters"
             autoCorrect={false}
@@ -428,10 +495,7 @@ export default function BookSlotScreen() {
 
         {submitError && (
           <View
-            style={[
-              styles.errorBox,
-              { backgroundColor: colors.dangerSoft },
-            ]}
+            style={[styles.errorBox, { backgroundColor: colors.dangerSoft }]}
           >
             <Text style={{ color: colors.danger, fontWeight: "700" }}>
               {submitError}
@@ -452,7 +516,7 @@ export default function BookSlotScreen() {
       >
         <View>
           <Text style={{ fontSize: 12, color: colors.textMuted }}>
-            Estimated Total ({durationHours}h)
+            {formatVehicleLabel(vehicleType)} · {durationHours}h
           </Text>
           <Text style={[styles.totalText, { color: colors.text }]}>
             Rp {totalCost.toLocaleString("id-ID")}
@@ -460,7 +524,7 @@ export default function BookSlotScreen() {
         </View>
 
         <Pressable
-          disabled={isSubmitting || availableSlots.length === 0}
+          disabled={isSubmitting || matchingSlots.length === 0}
           onPress={handleConfirmBooking}
           style={({ pressed }) => [
             styles.confirmBtn,
@@ -471,7 +535,7 @@ export default function BookSlotScreen() {
           {isSubmitting ? (
             <ActivityIndicator color="#FFFFFF" />
           ) : (
-            <Text style={styles.confirmBtnText}>Confirm Booking</Text>
+            <Text style={styles.confirmBtnText}>Confirm &amp; Pay QRIS</Text>
           )}
         </Pressable>
       </View>
@@ -482,7 +546,7 @@ export default function BookSlotScreen() {
 const styles = StyleSheet.create({
   scrollPage: {
     padding: spacing.md,
-    paddingBottom: spacing.lg * 2,
+    paddingBottom: spacing.lg * 4,
     gap: spacing.md,
   },
   sectionCard: {
@@ -492,6 +556,13 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 16,
     fontWeight: "800",
+  },
+  vehicleTypeBtn: {
+    flex: 1,
+    minHeight: touchTarget,
+    borderRadius: radius.sm,
+    alignItems: "center",
+    justifyContent: "center",
   },
   chipWrap: {
     flexDirection: "row",
@@ -584,7 +655,7 @@ const styles = StyleSheet.create({
   },
   confirmBtnText: {
     color: "#FFFFFF",
-    fontSize: 15,
+    fontSize: 14.5,
     fontWeight: "800",
   },
   center: {

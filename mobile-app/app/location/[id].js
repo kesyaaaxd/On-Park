@@ -1,7 +1,8 @@
-// app/location/[id].js — Parking Location Detail + Live Slot Grid + Sticky Thumb-Zone Bar.
+// app/location/[id].js — Location Detail: Hero Image + Real Map + Vehicle Type Slot Grid.
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,7 +11,12 @@ import {
 } from "react-native";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { apiFetch } from "../../lib/api";
+import MobileMap from "../../components/MobileMap";
+import {
+  DEFAULT_LOCATION_IMAGE,
+  apiFetch,
+  formatVehicleLabel,
+} from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import {
   getNeuCardStyle,
@@ -28,6 +34,7 @@ export default function LocationDetailScreen() {
 
   const [location, setLocation] = useState(null);
   const [slots, setSlots] = useState([]);
+  const [vehicleFilter, setVehicleFilter] = useState("all");
   const [selectedSlotId, setSelectedSlotId] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -58,15 +65,26 @@ export default function LocationDetailScreen() {
   }, [loadDetail]);
 
   function handleBookPress() {
-    const slotQuery = selectedSlotId ? `?slotId=${selectedSlotId}` : "";
+    const pickedSlot = slots.find((s) => s.id === selectedSlotId);
+    const chosenVehicle = pickedSlot
+      ? String(pickedSlot.vehicle_type || "mobil").toLowerCase()
+      : vehicleFilter !== "all"
+        ? vehicleFilter
+        : "mobil";
+
+    const params = [];
+    if (selectedSlotId) params.push(`slotId=${selectedSlotId}`);
+    if (chosenVehicle) params.push(`vehicleType=${chosenVehicle}`);
+    const queryStr = params.length ? `?${params.join("&")}` : "";
+
     if (!token) {
       router.push({
         pathname: "/login",
-        params: { next: `/book/${id}${slotQuery}` },
+        params: { next: `/book/${id}${queryStr}` },
       });
       return;
     }
-    router.push(`/book/${id}${slotQuery}`);
+    router.push(`/book/${id}${queryStr}`);
   }
 
   function getSlotColors(status) {
@@ -111,57 +129,113 @@ export default function LocationDetailScreen() {
 
   const cardStyle = getNeuCardStyle(colors);
   const availableCount = slots.filter((s) => s.status === "available").length;
+  const filteredSlots = slots.filter((s) => {
+    if (vehicleFilter === "all") return true;
+    return String(s.vehicle_type || "mobil").toLowerCase() === vehicleFilter;
+  });
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.bg }]}>
       <Stack.Screen options={{ title: location.name }} />
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
+        {/* Hero Card with Location Image Preview (Evaluasi 1B) */}
         <View style={[cardStyle, styles.heroCard]}>
-          <View style={styles.heroTop}>
-            <Text style={[styles.cityTag, { color: colors.accentStrong }]}>
+          <Image
+            source={{ uri: location.image_url || DEFAULT_LOCATION_IMAGE }}
+            style={styles.heroImage}
+            resizeMode="cover"
+          />
+
+          <View style={styles.heroBody}>
+            <View style={styles.heroTop}>
+              <Text style={[styles.availPill, { color: colors.success }]}>
+                ● {availableCount} / {slots.length} open
+              </Text>
+              <Text style={[styles.ratePill, { color: colors.text }]}>
+                Rp {Number(location.price_per_hour).toLocaleString("id-ID")}/hr
+              </Text>
+            </View>
+
+            <Text style={[styles.title, { color: colors.text }]}>
+              {location.name}
+            </Text>
+            <Text style={[styles.cityTag, { color: colors.textMuted }]}>
               📍 {location.address}
             </Text>
-            <Text style={[styles.availPill, { color: colors.success }]}>
-              {availableCount} / {slots.length} open
-            </Text>
           </View>
+        </View>
 
-          <Text style={[styles.title, { color: colors.text }]}>
-            {location.name}
-          </Text>
-          <Text style={[styles.rate, { color: colors.textMuted }]}>
-            Hourly Rate:{" "}
-            <Text style={{ color: colors.text, fontWeight: "800" }}>
-              Rp {Number(location.price_per_hour).toLocaleString("id-ID")}/hour
-            </Text>
-          </Text>
+        {/* Real Map of Selected Location (Evaluasi 1C) */}
+        <MobileMap
+          locations={[location]}
+          selectedId={location.id}
+          height={185}
+        />
+
+        {/* Vehicle Type Filter Chips (Evaluasi 7) */}
+        <View style={styles.filterRow}>
+          {[
+            { key: "all", label: `All (${slots.length})` },
+            {
+              key: "mobil",
+              label: `🚗 Mobil (${slots.filter((s) => (s.vehicle_type || "mobil") === "mobil").length})`,
+            },
+            {
+              key: "motor",
+              label: `🏍️ Motor (${slots.filter((s) => s.vehicle_type === "motor").length})`,
+            },
+          ].map((tab) => {
+            const active = vehicleFilter === tab.key;
+            return (
+              <Pressable
+                key={tab.key}
+                onPress={() => setVehicleFilter(tab.key)}
+                style={[
+                  styles.filterChip,
+                  {
+                    backgroundColor: active ? colors.accent : colors.surface,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={{
+                    fontSize: 12.5,
+                    fontWeight: "700",
+                    color: active ? colors.accentText : colors.textMuted,
+                  }}
+                >
+                  {tab.label}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
 
         <Text style={[styles.sectionTitle, { color: colors.text }]}>
           Tap an Open Slot (Green = Available)
         </Text>
 
-        {slots.length === 0 ? (
+        {filteredSlots.length === 0 ? (
           <View style={[cardStyle, { padding: spacing.lg }]}>
             <Text style={{ color: colors.textMuted, textAlign: "center" }}>
-              No parking slots configured for this location yet.
+              No parking slots match this vehicle filter.
             </Text>
           </View>
         ) : (
           <View style={styles.slotGrid}>
-            {slots.map((slot) => {
+            {filteredSlots.map((slot) => {
               const isAvail = slot.status === "available";
               const isPicked = selectedSlotId === slot.id;
               const palette = getSlotColors(slot.status);
+              const vType = String(slot.vehicle_type || "mobil").toLowerCase();
 
               return (
                 <Pressable
                   key={slot.id}
                   disabled={!isAvail}
-                  onPress={() =>
-                    setSelectedSlotId(isPicked ? null : slot.id)
-                  }
+                  onPress={() => setSelectedSlotId(isPicked ? null : slot.id)}
                   style={({ pressed }) => [
                     styles.slotTile,
                     {
@@ -174,8 +248,20 @@ export default function LocationDetailScreen() {
                     pressed && isAvail && styles.pressed,
                   ]}
                 >
+                  <Text style={{ fontSize: 14 }}>
+                    {vType === "motor" ? "🏍️" : "🚗"}
+                  </Text>
                   <Text style={[styles.slotCode, { color: colors.text }]}>
                     {slot.slot_number}
+                  </Text>
+                  <Text
+                    style={{
+                      fontSize: 10.5,
+                      fontWeight: "700",
+                      color: colors.textMuted,
+                    }}
+                  >
+                    {formatVehicleLabel(vType)}
                   </Text>
                   <Text style={[styles.slotStatus, { color: palette.fg }]}>
                     {slot.status}
@@ -187,7 +273,7 @@ export default function LocationDetailScreen() {
         )}
       </ScrollView>
 
-      {/* Sticky Bottom Bar in Thumb Zone with Safe Area Inset (Week 13 Slide 9 & 19) */}
+      {/* Sticky Bottom Bar in Thumb Zone with Safe Area Inset */}
       <View
         style={[
           styles.bottomBar,
@@ -250,37 +336,57 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: spacing.md,
-    paddingBottom: spacing.lg * 2,
+    paddingBottom: spacing.lg * 4,
     gap: spacing.md,
   },
   heroCard: {
+    overflow: "hidden",
+  },
+  heroImage: {
+    width: "100%",
+    height: 170,
+  },
+  heroBody: {
     padding: spacing.md,
-    gap: spacing.sm,
+    gap: 6,
   },
   heroTop: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
   },
-  cityTag: {
-    fontSize: 13,
-    fontWeight: "700",
-  },
   availPill: {
     fontSize: 13,
     fontWeight: "800",
   },
-  title: {
-    fontSize: 22,
+  ratePill: {
+    fontSize: 15,
     fontWeight: "800",
   },
-  rate: {
-    fontSize: 14,
+  title: {
+    fontSize: 21,
+    fontWeight: "800",
+  },
+  cityTag: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  filterRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+  },
+  filterChip: {
+    minHeight: 38,
+    paddingHorizontal: 13,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
   },
   sectionTitle: {
-    fontSize: 16,
+    fontSize: 15.5,
     fontWeight: "800",
-    marginTop: spacing.xs,
   },
   slotGrid: {
     flexDirection: "row",
@@ -289,19 +395,19 @@ const styles = StyleSheet.create({
   },
   slotTile: {
     width: "31%",
-    minHeight: 74,
+    minHeight: 88,
     borderRadius: radius.sm,
     padding: spacing.sm,
     alignItems: "center",
     justifyContent: "center",
-    gap: 4,
+    gap: 2,
   },
   slotCode: {
-    fontSize: 16,
+    fontSize: 15.5,
     fontWeight: "800",
   },
   slotStatus: {
-    fontSize: 11.5,
+    fontSize: 11,
     fontWeight: "700",
     textTransform: "capitalize",
   },

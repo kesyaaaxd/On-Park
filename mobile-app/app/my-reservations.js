@@ -1,12 +1,13 @@
-// app/my-reservations.js — Client Reservations + Inline Payment & Cancellation (Week 13 S49).
-// Per-user filtering happens on the server via JWT (GET /api/reservations/my).
+// app/my-reservations.js — Client Reservations + QRIS Payment/Verification + Cancel/Delete.
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  Image,
   Pressable,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { Redirect, router } from "expo-router";
@@ -15,6 +16,7 @@ import {
   apiFetch,
   calculateHours,
   formatDateTimeRange,
+  formatVehicleLabel,
 } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import {
@@ -26,7 +28,15 @@ import {
   useTheme,
 } from "../lib/theme";
 
-const PAYMENT_METHODS = ["E-Wallet", "Bank Transfer", "Virtual Account", "Cash"];
+const PAYMENT_METHODS = ["QRIS", "E-Wallet", "Virtual Account", "Bank Transfer"];
+
+function formatCountdown(msRemaining) {
+  if (msRemaining <= 0) return "Expired";
+  const totalSecs = Math.floor(msRemaining / 1000);
+  const mins = Math.floor(totalSecs / 60);
+  const secs = totalSecs % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
 
 export default function MyReservationsScreen() {
   const { colors } = useTheme();
@@ -34,10 +44,20 @@ export default function MyReservationsScreen() {
 
   const [reservations, setReservations] = useState([]);
   const [selectedMethods, setSelectedMethods] = useState({});
+  const [invoicesByResId, setInvoicesByResId] = useState({});
+  const [verifyCodeInputs, setVerifyCodeInputs] = useState({});
+  const [nowTick, setNowTick] = useState(() => Date.now());
+
   const [busyReservationId, setBusyReservationId] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState(null);
+  const [successBanner, setSuccessBanner] = useState(null);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowTick(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   const loadMyReservations = useCallback(async () => {
     if (!token) return;
@@ -95,29 +115,68 @@ export default function MyReservationsScreen() {
     setIsRefreshing(false);
   }
 
-  async function handlePay(reservationId) {
+  async function handleGenerateQris(reservationId, forceNew = false) {
     if (busyReservationId) return;
-    const method = selectedMethods[reservationId] || "E-Wallet";
+    const method = selectedMethods[reservationId] || "QRIS";
     setBusyReservationId(reservationId);
     setError(null);
+    setSuccessBanner(null);
 
     try {
-      await apiFetch(`/api/reservations/${reservationId}/payments`, {
-        method: "POST",
-        token,
-        body: { payment_method: method },
-      });
+      const res = await apiFetch(
+        `/api/reservations/${reservationId}/payments`,
+        {
+          method: "POST",
+          token,
+          body: { payment_method: method, force_new: forceNew },
+        }
+      );
+      setInvoicesByResId((prev) => ({
+        ...prev,
+        [reservationId]: res.payment,
+      }));
       await loadMyReservations();
     } catch (err) {
       if (err instanceof AuthError) {
         await signOut();
-        router.replace({
-          pathname: "/login",
-          params: { next: "/my-reservations" },
-        });
+        router.replace("/login");
         return;
       }
-      setError(err.message || "Payment failed.");
+      setError(err.message || "Could not generate QRIS payment.");
+    } finally {
+      setBusyReservationId(null);
+    }
+  }
+
+  async function handleVerifyQris(reservationId) {
+    if (busyReservationId) return;
+    const typedCode = String(verifyCodeInputs[reservationId] || "")
+      .trim()
+      .toUpperCase();
+    if (!typedCode) {
+      setError("Enter your 10-character Payment Code to verify QRIS payment.");
+      return;
+    }
+
+    setBusyReservationId(reservationId);
+    setError(null);
+    setSuccessBanner(null);
+
+    try {
+      await apiFetch(`/api/reservations/${reservationId}/payments/verify`, {
+        method: "POST",
+        token,
+        body: { payment_code: typedCode },
+      });
+      setSuccessBanner("QRIS payment verified! Your reservation is now Paid.");
+      await loadMyReservations();
+    } catch (err) {
+      if (err instanceof AuthError) {
+        await signOut();
+        router.replace("/login");
+        return;
+      }
+      setError(err.message || "Payment verification failed.");
     } finally {
       setBusyReservationId(null);
     }
@@ -127,6 +186,7 @@ export default function MyReservationsScreen() {
     if (busyReservationId) return;
     setBusyReservationId(reservationId);
     setError(null);
+    setSuccessBanner(null);
 
     try {
       await apiFetch(`/api/reservations/${reservationId}/cancel`, {
@@ -137,10 +197,7 @@ export default function MyReservationsScreen() {
     } catch (err) {
       if (err instanceof AuthError) {
         await signOut();
-        router.replace({
-          pathname: "/login",
-          params: { next: "/my-reservations" },
-        });
+        router.replace("/login");
         return;
       }
       setError(err.message || "Could not cancel reservation.");
@@ -149,13 +206,43 @@ export default function MyReservationsScreen() {
     }
   }
 
+  async function handleDelete(reservationId) {
+    if (busyReservationId) return;
+    setBusyReservationId(reservationId);
+    setError(null);
+    setSuccessBanner(null);
+
+    try {
+      await apiFetch(`/api/reservations/${reservationId}`, {
+        method: "DELETE",
+        token,
+      });
+      await loadMyReservations();
+    } catch (err) {
+      if (err instanceof AuthError) {
+        await signOut();
+        router.replace("/login");
+        return;
+      }
+      setError(err.message || "Could not delete reservation.");
+    } finally {
+      setBusyReservationId(null);
+    }
+  }
+
   function statusStyle(status) {
     const s = String(status).toLowerCase();
-    if (s === "paid") return { bg: colors.successSoft, fg: colors.success };
+    if (s === "paid")
+      return { bg: colors.successSoft, fg: colors.success, label: "Paid" };
     if (s === "confirmed")
-      return { bg: colors.warningSoft, fg: colors.warning };
-    if (s === "completed") return { bg: colors.infoSoft, fg: colors.info };
-    return { bg: colors.dangerSoft, fg: colors.danger };
+      return {
+        bg: colors.warningSoft,
+        fg: colors.warning,
+        label: "Pending Payment",
+      };
+    if (s === "completed")
+      return { bg: colors.infoSoft, fg: colors.info, label: "Completed" };
+    return { bg: colors.dangerSoft, fg: colors.danger, label: "Cancelled" };
   }
 
   if (isLoading) {
@@ -184,18 +271,53 @@ export default function MyReservationsScreen() {
         </View>
       )}
 
+      {successBanner && (
+        <View
+          style={[
+            styles.errorBanner,
+            { backgroundColor: colors.successSoft },
+          ]}
+        >
+          <Text style={{ color: colors.success, fontWeight: "800" }}>
+            ✓ {successBanner}
+          </Text>
+        </View>
+      )}
+
       <FlatList
         data={reservations}
         keyExtractor={(item) => String(item.id)}
+        keyboardShouldPersistTaps="handled"
         renderItem={({ item }) => {
           const st = String(item.status).toLowerCase();
           const badge = statusStyle(st);
           const isBusy = busyReservationId === item.id;
           const hours = calculateHours(item.start_time, item.end_time);
-          const estTotal = Math.round(
-            hours * Number(item.price_per_hour || 0)
+          const estTotal = Math.max(
+            1000,
+            Math.round(hours * Number(item.price_per_hour || 0))
           );
-          const chosenMethod = selectedMethods[item.id] || "E-Wallet";
+          const chosenMethod = selectedMethods[item.id] || "QRIS";
+          const vType = String(item.vehicle_type || "mobil").toLowerCase();
+
+          const pendingInvoice =
+            invoicesByResId[item.id] ||
+            (item.payment_status === "pending" &&
+            item.qr_code_url &&
+            item.payment_code
+              ? {
+                  id: item.payment_id,
+                  payment_code: item.payment_code,
+                  qr_code_url: item.qr_code_url,
+                  expires_at: item.payment_expires_at,
+                  amount: item.payment_amount,
+                }
+              : null);
+
+          const remainingMs = pendingInvoice?.expires_at
+            ? Date.parse(pendingInvoice.expires_at) - nowTick
+            : 0;
+          const isQrExpired = Boolean(pendingInvoice) && remainingMs <= 0;
 
           return (
             <View style={[cardStyle, styles.card]}>
@@ -213,14 +335,16 @@ export default function MyReservationsScreen() {
                   style={[styles.statusBadge, { backgroundColor: badge.bg }]}
                 >
                   <Text style={[styles.statusText, { color: badge.fg }]}>
-                    {item.status}
+                    {badge.label}
                   </Text>
                 </View>
               </View>
 
               <View style={[insetStyle, styles.detailsBox]}>
                 <Text style={{ color: colors.text, fontWeight: "700" }}>
-                  🅿️ Slot {item.slot_number} · 🚗 {item.vehicle_number}
+                  🅿️ Slot {item.slot_number} ·{" "}
+                  {vType === "motor" ? "🏍️" : "🚗"} {formatVehicleLabel(vType)}{" "}
+                  ({item.vehicle_number})
                 </Text>
                 <Text style={{ color: colors.textMuted, fontSize: 13 }}>
                   🕒 {formatDateTimeRange(item.start_time, item.end_time)} (
@@ -239,60 +363,205 @@ export default function MyReservationsScreen() {
                     <Text style={{ color: colors.success, fontWeight: "800" }}>
                       ✓ Paid Rp{" "}
                       {Number(item.payment_amount).toLocaleString("id-ID")} via{" "}
-                      {item.payment_method || "E-Wallet"}
+                      {item.payment_method || "QRIS"}
+                      {item.payment_code ? ` · Code: ${item.payment_code}` : ""}
                     </Text>
                   </View>
                 )}
 
               {st === "confirmed" && (
                 <View style={styles.paySection}>
-                  <Text
-                    style={{
-                      fontSize: 12.5,
-                      fontWeight: "700",
-                      color: colors.textMuted,
-                    }}
-                  >
-                    Select Payment Method (Total: Rp{" "}
-                    {estTotal.toLocaleString("id-ID")})
-                  </Text>
+                  {!pendingInvoice ? (
+                    <>
+                      <Text
+                        style={{
+                          fontSize: 12.5,
+                          fontWeight: "700",
+                          color: colors.textMuted,
+                        }}
+                      >
+                        Payment Channel · Total Rp{" "}
+                        {estTotal.toLocaleString("id-ID")}
+                      </Text>
 
-                  <View style={styles.methodChips}>
-                    {PAYMENT_METHODS.map((m) => {
-                      const active = chosenMethod === m;
-                      return (
+                      <View style={styles.methodChips}>
+                        {PAYMENT_METHODS.map((m) => {
+                          const active = chosenMethod === m;
+                          return (
+                            <Pressable
+                              key={m}
+                              onPress={() =>
+                                setSelectedMethods((prev) => ({
+                                  ...prev,
+                                  [item.id]: m,
+                                }))
+                              }
+                              style={[
+                                styles.methodChip,
+                                {
+                                  backgroundColor: active
+                                    ? colors.accent
+                                    : colors.surfaceInset,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={{
+                                  fontSize: 12,
+                                  fontWeight: "700",
+                                  color: active
+                                    ? colors.accentText
+                                    : colors.textMuted,
+                                }}
+                              >
+                                {m}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </>
+                  ) : (
+                    /* QRIS Card + Unique Payment Code + Expiry Countdown + Verification */
+                    <View style={[insetStyle, styles.qrisBox]}>
+                      <View style={styles.qrisHeader}>
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: "800",
+                            color: colors.text,
+                          }}
+                        >
+                          QRIS · ON-PARK
+                        </Text>
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: "800",
+                            color: isQrExpired
+                              ? colors.danger
+                              : colors.warning,
+                          }}
+                        >
+                          ⏱ {formatCountdown(remainingMs)}
+                        </Text>
+                      </View>
+
+                      <View style={styles.qrWhiteFrame}>
+                        <Image
+                          source={{ uri: pendingInvoice.qr_code_url }}
+                          style={styles.qrImage}
+                        />
+                      </View>
+
+                      <View
+                        style={[
+                          styles.codeRow,
+                          { backgroundColor: colors.surface },
+                        ]}
+                      >
+                        <View>
+                          <Text
+                            style={{
+                              fontSize: 10,
+                              fontWeight: "700",
+                              color: colors.textMuted,
+                            }}
+                          >
+                            PAYMENT CODE
+                          </Text>
+                          <Text
+                            style={{
+                              fontSize: 17,
+                              fontWeight: "800",
+                              letterSpacing: 1.5,
+                              color: colors.accentStrong,
+                            }}
+                          >
+                            {pendingInvoice.payment_code}
+                          </Text>
+                        </View>
+
                         <Pressable
-                          key={m}
                           onPress={() =>
-                            setSelectedMethods((prev) => ({
+                            setVerifyCodeInputs((prev) => ({
                               ...prev,
-                              [item.id]: m,
+                              [item.id]: pendingInvoice.payment_code,
                             }))
                           }
                           style={[
-                            styles.methodChip,
-                            {
-                              backgroundColor: active
-                                ? colors.accent
-                                : colors.surfaceInset,
-                            },
+                            styles.useCodeBtn,
+                            { backgroundColor: colors.accent },
                           ]}
                         >
                           <Text
                             style={{
                               fontSize: 12,
-                              fontWeight: "700",
-                              color: active
-                                ? colors.accentText
-                                : colors.textMuted,
+                              fontWeight: "800",
+                              color: colors.accentText,
                             }}
                           >
-                            {m}
+                            Use Code
                           </Text>
                         </Pressable>
-                      );
-                    })}
-                  </View>
+                      </View>
+
+                      {isQrExpired ? (
+                        <Pressable
+                          disabled={isBusy}
+                          onPress={() => handleGenerateQris(item.id, true)}
+                          style={[
+                            styles.payBtn,
+                            { backgroundColor: colors.accentStrong },
+                          ]}
+                        >
+                          <Text style={styles.payBtnText}>
+                            Regenerate New QRIS Code
+                          </Text>
+                        </Pressable>
+                      ) : (
+                        <View style={{ gap: spacing.sm }}>
+                          <TextInput
+                            value={verifyCodeInputs[item.id] || ""}
+                            onChangeText={(txt) =>
+                              setVerifyCodeInputs((prev) => ({
+                                ...prev,
+                                [item.id]: txt.toUpperCase(),
+                              }))
+                            }
+                            placeholder={`Enter ${pendingInvoice.payment_code}`}
+                            placeholderTextColor={colors.textSoft}
+                            autoCapitalize="characters"
+                            autoCorrect={false}
+                            style={[
+                              styles.codeInput,
+                              {
+                                backgroundColor: colors.surface,
+                                color: colors.text,
+                                borderColor: colors.borderSubtle,
+                              },
+                            ]}
+                          />
+                          <Pressable
+                            disabled={isBusy}
+                            onPress={() => handleVerifyQris(item.id)}
+                            style={[
+                              styles.payBtn,
+                              { backgroundColor: colors.accentStrong },
+                            ]}
+                          >
+                            {isBusy ? (
+                              <ActivityIndicator color="#FFFFFF" />
+                            ) : (
+                              <Text style={styles.payBtnText}>
+                                Verify QRIS Payment
+                              </Text>
+                            )}
+                          </Pressable>
+                        </View>
+                      )}
+                    </View>
+                  )}
 
                   <View style={styles.actionRow}>
                     <Pressable
@@ -304,32 +573,66 @@ export default function MyReservationsScreen() {
                         (pressed || isBusy) && styles.pressed,
                       ]}
                     >
-                      <Text
-                        style={{ color: colors.danger, fontWeight: "700" }}
-                      >
+                      <Text style={{ color: colors.danger, fontWeight: "700" }}>
                         Cancel
                       </Text>
                     </Pressable>
 
                     <Pressable
                       disabled={isBusy}
-                      onPress={() => handlePay(item.id)}
+                      onPress={() => handleDelete(item.id)}
                       style={({ pressed }) => [
-                        styles.payBtn,
-                        { backgroundColor: colors.accentStrong },
+                        styles.cancelBtn,
+                        { backgroundColor: colors.surfaceInset },
                         (pressed || isBusy) && styles.pressed,
                       ]}
                     >
-                      {isBusy ? (
-                        <ActivityIndicator color="#FFFFFF" />
-                      ) : (
-                        <Text style={styles.payBtnText}>
-                          Pay Rp {estTotal.toLocaleString("id-ID")}
-                        </Text>
-                      )}
+                      <Text
+                        style={{ color: colors.textMuted, fontWeight: "700" }}
+                      >
+                        Delete
+                      </Text>
                     </Pressable>
+
+                    {!pendingInvoice && (
+                      <Pressable
+                        disabled={isBusy}
+                        onPress={() => handleGenerateQris(item.id, false)}
+                        style={({ pressed }) => [
+                          styles.payBtn,
+                          { backgroundColor: colors.accentStrong },
+                          (pressed || isBusy) && styles.pressed,
+                        ]}
+                      >
+                        {isBusy ? (
+                          <ActivityIndicator color="#FFFFFF" />
+                        ) : (
+                          <Text style={styles.payBtnText}>
+                            Pay · QRIS Rp {estTotal.toLocaleString("id-ID")}
+                          </Text>
+                        )}
+                      </Pressable>
+                    )}
                   </View>
                 </View>
+              )}
+
+              {(st === "cancelled" || st === "completed") && (
+                <Pressable
+                  disabled={isBusy}
+                  onPress={() => handleDelete(item.id)}
+                  style={[
+                    styles.cancelBtn,
+                    {
+                      backgroundColor: colors.dangerSoft,
+                      alignSelf: "flex-end",
+                    },
+                  ]}
+                >
+                  <Text style={{ color: colors.danger, fontWeight: "700" }}>
+                    {isBusy ? "Removing…" : "Delete from History"}
+                  </Text>
+                </Pressable>
               )}
             </View>
           );
@@ -341,8 +644,8 @@ export default function MyReservationsScreen() {
               No reservations yet
             </Text>
             <Text style={{ color: colors.textMuted, textAlign: "center" }}>
-              Browse parking locations and reserve an available slot to see it
-              here.
+              Browse parking locations and reserve an available Mobil or Motor
+              slot to see it here.
             </Text>
             <Pressable
               onPress={() => router.replace("/")}
@@ -374,7 +677,7 @@ const styles = StyleSheet.create({
   },
   listContent: {
     padding: spacing.md,
-    paddingBottom: spacing.lg * 2,
+    paddingBottom: spacing.lg * 4,
   },
   card: {
     padding: spacing.md,
@@ -396,9 +699,8 @@ const styles = StyleSheet.create({
     borderRadius: radius.full,
   },
   statusText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: "800",
-    textTransform: "capitalize",
   },
   detailsBox: {
     padding: spacing.sm + 4,
@@ -410,7 +712,7 @@ const styles = StyleSheet.create({
   },
   paySection: {
     gap: spacing.sm,
-    marginTop: 4,
+    marginTop: 2,
   },
   methodChips: {
     flexDirection: "row",
@@ -424,29 +726,72 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  qrisBox: {
+    padding: spacing.md,
+    gap: spacing.sm + 2,
+  },
+  qrisHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  qrWhiteFrame: {
+    backgroundColor: "#FFFFFF",
+    padding: 12,
+    borderRadius: radius.sm,
+    alignSelf: "center",
+  },
+  qrImage: {
+    width: 185,
+    height: 185,
+  },
+  codeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    padding: spacing.sm + 4,
+    borderRadius: radius.sm,
+  },
+  useCodeBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: radius.sm,
+  },
+  codeInput: {
+    minHeight: touchTarget,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    paddingHorizontal: spacing.md,
+    fontSize: 15,
+    fontWeight: "800",
+    letterSpacing: 1.2,
+  },
   actionRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: spacing.sm,
     marginTop: 4,
   },
   cancelBtn: {
     minHeight: touchTarget,
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: 14,
     borderRadius: radius.sm,
     alignItems: "center",
     justifyContent: "center",
   },
   payBtn: {
     flex: 1,
+    minWidth: 160,
     minHeight: touchTarget,
     borderRadius: radius.sm,
     alignItems: "center",
     justifyContent: "center",
+    paddingHorizontal: 12,
   },
   payBtnText: {
     color: "#FFFFFF",
     fontWeight: "800",
-    fontSize: 14,
+    fontSize: 13.5,
   },
   center: {
     flex: 1,

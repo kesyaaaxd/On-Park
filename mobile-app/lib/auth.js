@@ -1,5 +1,6 @@
 // lib/auth.js — AuthProvider + useAuth shared across all Expo Router screens (Week 13 S49).
 import { createContext, useContext, useEffect, useState } from "react";
+import { apiFetch } from "./api";
 import { clearSession, loadSession, saveSession } from "./session";
 
 const AuthContext = createContext(null);
@@ -12,10 +13,30 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     let active = true;
     loadSession()
-      .then((saved) => {
+      .then(async (saved) => {
         if (!active) return;
+        if (!saved.token) {
+          setToken(null);
+          setUser(null);
+          return;
+        }
         setToken(saved.token);
         setUser(saved.user);
+
+        // Refresh user profile from server in background; clear if 401
+        try {
+          const fresh = await apiFetch("/api/auth/me", { token: saved.token });
+          if (active && fresh?.user) {
+            setUser(fresh.user);
+            await saveSession(saved.token, fresh.user);
+          }
+        } catch (err) {
+          if (active && err?.name === "AuthError") {
+            await clearSession();
+            setToken(null);
+            setUser(null);
+          }
+        }
       })
       .finally(() => {
         if (active) setIsRestoring(false);
@@ -32,6 +53,13 @@ export function AuthProvider({ children }) {
     setUser(newUser);
   }
 
+  async function updateUser(updatedUser) {
+    setUser(updatedUser);
+    if (token) {
+      await saveSession(token, updatedUser);
+    }
+  }
+
   async function signOut() {
     await clearSession();
     setToken(null);
@@ -40,7 +68,7 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider
-      value={{ token, user, isRestoring, signIn, signOut }}
+      value={{ token, user, isRestoring, signIn, updateUser, signOut }}
     >
       {children}
     </AuthContext.Provider>
