@@ -1,27 +1,28 @@
 import { useEffect, useState } from 'react'
 import {
+  Bike,
   CalendarCheck,
   Car,
   CircleCheck,
   Clock,
   MapPin,
-  Sparkles,
   Wrench,
 } from 'lucide-react'
-import { AuthError, apiFetch, formatLabelStatus } from '../api'
+import {
+  AuthError,
+  apiFetch,
+  formatLabelStatus,
+  formatVehicleLabel,
+} from '../api'
 
 function OccupancyMonitoring({ token, parkingData, onAuthExpired }) {
   const [userParkingId, setUserParkingId] = useState('')
+  const [vehicleFilter, setVehicleFilter] = useState('all')
   const [slotData, setSlotData] = useState({
     forId: null,
     items: [],
     error: '',
   })
-
-  // Admin AI Operational Insights (3-state pattern)
-  const [aiState, setAiState] = useState('empty')
-  const [aiInsight, setAiInsight] = useState('')
-  const [aiError, setAiError] = useState('')
 
   const selectedParkingId = userParkingId || parkingData[0]?.id || ''
 
@@ -59,38 +60,16 @@ function OccupancyMonitoring({ token, parkingData, onAuthExpired }) {
   const slots = slotData.items
   const errorMessage = slotData.error
 
-  async function handleGenerateInsight() {
-    setAiState('loading')
-    setAiError('')
-    try {
-      const data = await apiFetch('/api/ai/suggest-spot', {
-        method: 'POST',
-        token,
-        body: {
-          preference:
-            'Summarize occupancy across locations and suggest operational action.',
-        },
-      })
-      setAiInsight(data.suggestion)
-      setAiState('success')
-    } catch (err) {
-      if (err instanceof AuthError) {
-        onAuthExpired()
-        return
-      }
-      setAiError(
-        err.message ||
-          'AI service is currently unavailable. Please try again shortly.'
-      )
-      setAiState('error')
-    }
-  }
-
   const selectedParking = parkingData.find(
     (p) => Number(p.id) === Number(selectedParkingId)
   )
 
-  const countBy = (st) => slots.filter((s) => s.status === st).length
+  const filteredSlots = slots.filter((s) => {
+    if (vehicleFilter === 'all') return true
+    return String(s.vehicle_type || 'mobil').toLowerCase() === vehicleFilter
+  })
+
+  const countBy = (st) => filteredSlots.filter((s) => s.status === st).length
 
   const summaryCards = [
     {
@@ -135,60 +114,53 @@ function OccupancyMonitoring({ token, parkingData, onAuthExpired }) {
       <div className="page-header">
         <div>
           <h2>Occupancy Monitoring</h2>
-          <p>Monitor live status of every parking slot across your facilities.</p>
+          <p>
+            Monitor real-time status and vehicle designation (Motor / Mobil) of
+            every slot across your facilities.
+          </p>
         </div>
-
-        <button
-          type="button"
-          className="btn-primary"
-          onClick={handleGenerateInsight}
-          disabled={aiState === 'loading'}
-        >
-          <Sparkles size={15} />
-          {aiState === 'loading'
-            ? 'Generating AI Insight...'
-            : 'AI Occupancy Insight'}
-        </button>
       </div>
 
-      {aiState !== 'empty' && (
-        <div className="ai-assistant-card">
-          <div className="ai-header-row" style={{ marginBottom: '6px' }}>
-            <strong style={{ fontSize: '14px' }}>
-              Operational Occupancy Analysis
-            </strong>
-            <span className="ai-badge">
-              <Sparkles size={12} />
-              AI-generated
-            </span>
-          </div>
-          {aiState === 'loading' && (
-            <p style={{ margin: 0, color: 'var(--text-muted)' }}>
-              Analyzing live occupancy across all parking locations...
-            </p>
-          )}
-          {aiState === 'error' && <p className="error-message">{aiError}</p>}
-          {aiState === 'success' && (
-            <p style={{ margin: 0, lineHeight: 1.6 }}>{aiInsight}</p>
-          )}
+      <div className="toolbar-row">
+        <div className="parking-selector" style={{ marginBottom: 0 }}>
+          <label htmlFor="occupancy-parking-select">
+            Select Parking Location
+          </label>
+          <select
+            id="occupancy-parking-select"
+            value={selectedParkingId}
+            onChange={(e) => setUserParkingId(e.target.value)}
+          >
+            {parkingData.map((parking) => (
+              <option key={parking.id} value={parking.id}>
+                {parking.name} ({parking.address})
+              </option>
+            ))}
+          </select>
         </div>
-      )}
 
-      <div className="parking-selector">
-        <label htmlFor="occupancy-parking-select">
-          Select Parking Location
-        </label>
-        <select
-          id="occupancy-parking-select"
-          value={selectedParkingId}
-          onChange={(e) => setUserParkingId(e.target.value)}
-        >
-          {parkingData.map((parking) => (
-            <option key={parking.id} value={parking.id}>
-              {parking.name} ({parking.address})
-            </option>
+        <div className="chip-row">
+          {[
+            { key: 'all', label: `All (${slots.length})` },
+            {
+              key: 'mobil',
+              label: `Mobil (${slots.filter((s) => (s.vehicle_type || 'mobil') === 'mobil').length})`,
+            },
+            {
+              key: 'motor',
+              label: `Motor (${slots.filter((s) => s.vehicle_type === 'motor').length})`,
+            },
+          ].map((vt) => (
+            <button
+              key={vt.key}
+              type="button"
+              className={`filter-chip ${vehicleFilter === vt.key ? 'active' : ''}`}
+              onClick={() => setVehicleFilter(vt.key)}
+            >
+              {vt.label}
+            </button>
           ))}
-        </select>
+        </div>
       </div>
 
       {errorMessage && (
@@ -229,29 +201,42 @@ function OccupancyMonitoring({ token, parkingData, onAuthExpired }) {
                 </p>
               </div>
               <div>
-                <strong>{slots.length}</strong> slots monitored
+                <strong>{filteredSlots.length}</strong> slots monitored
               </div>
             </div>
 
-            {slots.length === 0 ? (
+            {filteredSlots.length === 0 ? (
               <div className="form-card empty-card">
                 <div className="icon-badge neutral lg">
                   <CircleCheck size={28} />
                 </div>
                 <h3>No Slots</h3>
-                <p>No slots configured for this location yet.</p>
+                <p>No slots match the selected vehicle type filter.</p>
               </div>
             ) : (
               <div className="slot-grid">
-                {slots.map((slot) => (
-                  <div
-                    className={`occupancy-slot status-${slot.status.toLowerCase()}`}
-                    key={slot.id}
-                  >
-                    <strong>{slot.slot_number}</strong>
-                    <span>{formatLabelStatus(slot.status)}</span>
-                  </div>
-                ))}
+                {filteredSlots.map((slot) => {
+                  const vType = String(
+                    slot.vehicle_type || 'mobil'
+                  ).toLowerCase()
+                  return (
+                    <div
+                      className={`occupancy-slot status-${slot.status.toLowerCase()}`}
+                      key={slot.id}
+                    >
+                      {vType === 'motor' ? (
+                        <Bike size={16} />
+                      ) : (
+                        <Car size={16} />
+                      )}
+                      <strong>{slot.slot_number}</strong>
+                      <small className="slot-vehicle-tag">
+                        {formatVehicleLabel(vType)}
+                      </small>
+                      <span>{formatLabelStatus(slot.status)}</span>
+                    </div>
+                  )
+                })}
               </div>
             )}
           </>

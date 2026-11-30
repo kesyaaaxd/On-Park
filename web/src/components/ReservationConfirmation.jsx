@@ -1,5 +1,9 @@
 import { ArrowLeft, CheckCircle2, ReceiptText } from 'lucide-react'
-import { formatDateTimeRange, formatLabelStatus } from '../api'
+import {
+  formatDateTimeRange,
+  formatLabelStatus,
+  formatVehicleLabel,
+} from '../api'
 
 function ReservationConfirmation({
   reservationData,
@@ -21,12 +25,15 @@ function ReservationConfirmation({
     return (
       <div className="page-container">
         <div className="confirmation-card">
-          <div className="icon-badge neutral lg" style={{ margin: '0 auto 16px' }}>
+          <div
+            className="icon-badge neutral lg"
+            style={{ margin: '0 auto 16px' }}
+          >
             <ReceiptText size={30} />
           </div>
           <h2>No Confirmation Available</h2>
           <p className="confirmation-message">
-            You don&apos;t have a paid reservation yet.
+            You don&apos;t have a verified paid reservation yet.
           </p>
           <button
             type="button"
@@ -47,9 +54,10 @@ function ReservationConfirmation({
           <CheckCircle2 size={38} />
         </div>
 
-        <h2>Reservation Confirmed!</h2>
+        <h2>Payment Verified &amp; Confirmed!</h2>
         <p className="confirmation-message">
-          Your parking reservation has been successfully confirmed and paid.
+          Your QRIS payment has been authenticated and your parking slot is
+          ready.
         </p>
 
         <div className="confirmation-details">
@@ -65,7 +73,10 @@ function ReservationConfirmation({
 
           <div className="detail-row">
             <span>Parking Slot</span>
-            <strong>{targetReservation.slot_number}</strong>
+            <strong>
+              {targetReservation.slot_number} (
+              {formatVehicleLabel(targetReservation.vehicle_type)})
+            </strong>
           </div>
 
           <div className="detail-row">
@@ -79,17 +90,27 @@ function ReservationConfirmation({
           </div>
 
           <div className="detail-row">
-            <span>Vehicle Number</span>
-            <strong>{targetReservation.vehicle_number}</strong>
+            <span>Vehicle</span>
+            <strong>
+              {formatVehicleLabel(targetReservation.vehicle_type)} ·{' '}
+              {targetReservation.vehicle_number}
+            </strong>
           </div>
 
           <div className="detail-row">
             <span>Payment Method</span>
-            <strong>{targetReservation.payment_method || 'E-Wallet'}</strong>
+            <strong>{targetReservation.payment_method || 'QRIS'}</strong>
           </div>
 
+          {targetReservation.payment_code && (
+            <div className="detail-row">
+              <span>Verified Payment Code</span>
+              <strong>{targetReservation.payment_code}</strong>
+            </div>
+          )}
+
           <div className="detail-row">
-            <span>Payment Status</span>
+            <span>Reservation Status</span>
             <strong>{formatLabelStatus(targetReservation.status)}</strong>
           </div>
 

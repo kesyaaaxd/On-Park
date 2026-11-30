@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { AlertTriangle, RefreshCw, ShieldAlert } from 'lucide-react'
+import { AlertTriangle, KeyRound, RefreshCw, ShieldAlert } from 'lucide-react'
 import { AuthError, apiFetch } from './api'
 import { API_URL } from './config'
 import LoginPage from './pages/LoginPage'
@@ -14,6 +14,8 @@ import MyReservations from './components/MyReservations'
 import Payment from './components/Payment'
 import ReservationConfirmation from './components/ReservationConfirmation'
 import OccupancyMonitoring from './components/OccupancyMonitoring'
+import Profile from './components/Profile'
+import AIWidget from './components/AIWidget'
 
 const KNOWN_PAGES = [
   'dashboard',
@@ -25,6 +27,7 @@ const KNOWN_PAGES = [
   'my-reservations',
   'occupancy',
   'find-parking',
+  'profile',
 ]
 
 const ADMIN_ONLY_PAGES = ['locations', 'slots', 'occupancy']
@@ -171,7 +174,6 @@ function App() {
   const reservationData = workspaceState.reservations
   const dataError = workspaceState.error
 
-  // Show waking-up hint if free Render backend takes > 4 seconds
   useEffect(() => {
     if (!isLoadingData || !workspaceKey) return
     const timer = setTimeout(() => setSlowForKey(workspaceKey), 4000)
@@ -197,11 +199,17 @@ function App() {
     navigate('/dashboard')
   }
 
+  function handleUserUpdated(updatedUser) {
+    setCurrentUser(updatedUser)
+    localStorage.setItem('onpark_user', JSON.stringify(updatedUser))
+  }
+
   function onNavigatePage(page, context = {}) {
     if (context.locationId) {
       setBookingDraft({
         locationId: context.locationId,
         slotId: context.slotId || '',
+        vehicleType: context.vehicleType || 'mobil',
       })
     }
     if (context.reservationId) {
@@ -281,6 +289,19 @@ function App() {
     }
   }
 
+  async function handleDeleteReservation(reservationId) {
+    try {
+      await apiFetch(`/api/reservations/${reservationId}`, {
+        method: 'DELETE',
+        token,
+      })
+      refreshWorkspace()
+    } catch (err) {
+      if (err instanceof AuthError) clearAuthAndRedirect()
+      throw err
+    }
+  }
+
   async function handleAdminUpdateReservationStatus(reservationId, status) {
     try {
       await apiFetch(`/api/reservations/${reservationId}`, {
@@ -295,16 +316,52 @@ function App() {
     }
   }
 
-  async function handleSubmitPayment(reservationId, paymentMethod) {
+  async function handleGeneratePayment(
+    reservationId,
+    paymentMethod,
+    forceNew = false
+  ) {
     try {
-      await apiFetch(`/api/reservations/${reservationId}/payments`, {
+      const res = await apiFetch(`/api/reservations/${reservationId}/payments`, {
         method: 'POST',
         token,
-        body: { payment_method: paymentMethod },
+        body: {
+          payment_method: paymentMethod,
+          force_new: forceNew,
+        },
+      })
+      refreshWorkspace()
+      return res.payment
+    } catch (err) {
+      if (err instanceof AuthError) clearAuthAndRedirect()
+      throw err
+    }
+  }
+
+  async function handleVerifyPayment(reservationId, paymentCode) {
+    try {
+      await apiFetch(`/api/reservations/${reservationId}/payments/verify`, {
+        method: 'POST',
+        token,
+        body: { payment_code: paymentCode },
       })
       refreshWorkspace()
       setConfirmedReservationId(reservationId)
       navigate('/confirmation')
+    } catch (err) {
+      if (err instanceof AuthError) clearAuthAndRedirect()
+      throw err
+    }
+  }
+
+  async function handleAdminVerifyPayment(reservationId) {
+    try {
+      await apiFetch(`/api/reservations/${reservationId}/payments/verify`, {
+        method: 'POST',
+        token,
+        body: {},
+      })
+      refreshWorkspace()
     } catch (err) {
       if (err instanceof AuthError) clearAuthAndRedirect()
       throw err
@@ -333,7 +390,6 @@ function App() {
   }
 
   function renderPage() {
-    // Role-based URL access enforcement (Checklist C3)
     if (
       currentUser.role === 'client' &&
       ADMIN_ONLY_PAGES.includes(currentPage)
@@ -381,6 +437,17 @@ function App() {
             Back to Admin Dashboard
           </button>
         </div>
+      )
+    }
+
+    if (currentPage === 'profile') {
+      return (
+        <Profile
+          token={token}
+          currentUser={currentUser}
+          onUserUpdated={handleUserUpdated}
+          onAuthExpired={clearAuthAndRedirect}
+        />
       )
     }
 
@@ -448,6 +515,7 @@ function App() {
     if (currentPage === 'locations') {
       return (
         <ParkingLocationManager
+          token={token}
           parkingData={parkingData}
           onAdd={handleAddLocation}
           onEdit={handleEditLocation}
@@ -456,6 +524,7 @@ function App() {
             setSelectedSlotLocationId(locId)
             navigate('/slots')
           }}
+          onAuthExpired={clearAuthAndRedirect}
         />
       )
     }
@@ -482,6 +551,8 @@ function App() {
           bookingDraft={bookingDraft}
           onReservationCreated={handleCreateReservation}
           onAdminUpdateStatus={handleAdminUpdateReservationStatus}
+          onAdminVerifyPayment={handleAdminVerifyPayment}
+          onNavigate={onNavigatePage}
           onAuthExpired={clearAuthAndRedirect}
         />
       )
@@ -492,6 +563,7 @@ function App() {
         <MyReservations
           reservationData={reservationData}
           onCancelReservation={handleCancelReservation}
+          onDeleteReservation={handleDeleteReservation}
           onNavigate={onNavigatePage}
         />
       )
@@ -502,7 +574,8 @@ function App() {
         <Payment
           reservationData={reservationData}
           initialReservationId={selectedPaymentReservationId}
-          onSubmitPayment={handleSubmitPayment}
+          onGeneratePayment={handleGeneratePayment}
+          onVerifyPayment={handleVerifyPayment}
           onNavigate={onNavigatePage}
         />
       )
@@ -557,7 +630,32 @@ function App() {
       isRefreshing={isLoadingData}
       onLogout={clearAuthAndRedirect}
     >
+      {currentUser.mustChangePassword && currentPage !== 'profile' && (
+        <div className="password-prompt-banner">
+          <div>
+            <strong>Security Recommendation:</strong> Update your initial
+            account password in Profile &amp; Settings.
+          </div>
+          <button
+            type="button"
+            className="btn-primary"
+            style={{ padding: '7px 14px', fontSize: '12.5px' }}
+            onClick={() => navigate('/profile')}
+          >
+            <KeyRound size={14} />
+            Change Password
+          </button>
+        </div>
+      )}
+
       {renderPage()}
+
+      {/* Floating Small Corner AI Assistant Widget (Evaluasi 1D) */}
+      <AIWidget
+        token={token}
+        currentUser={currentUser}
+        onAuthExpired={clearAuthAndRedirect}
+      />
     </Navigation>
   )
 }

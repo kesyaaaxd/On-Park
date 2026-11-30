@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Pencil, Plus, SquareParking, Trash2 } from 'lucide-react'
-import { AuthError, apiFetch, formatLabelStatus } from '../api'
+import { Bike, Car, Pencil, Plus, SquareParking, Trash2 } from 'lucide-react'
+import {
+  AuthError,
+  apiFetch,
+  formatLabelStatus,
+  formatVehicleLabel,
+} from '../api'
 
 function ParkingSlotManager({
   token,
@@ -17,12 +22,14 @@ function ParkingSlotManager({
   })
   const [errorMessage, setErrorMessage] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
+  const [vehicleFilter, setVehicleFilter] = useState('all')
 
   const [showForm, setShowForm] = useState(false)
   const [editingId, setEditingId] = useState(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [formData, setFormData] = useState({
     slotNumber: '',
+    vehicleType: 'mobil',
     status: 'available',
   })
 
@@ -60,7 +67,7 @@ function ParkingSlotManager({
   const slots = slotState.items
 
   function resetForm() {
-    setFormData({ slotNumber: '', status: 'available' })
+    setFormData({ slotNumber: '', vehicleType: 'mobil', status: 'available' })
     setEditingId(null)
     setShowForm(false)
   }
@@ -77,15 +84,18 @@ function ParkingSlotManager({
           token,
           body: {
             slot_number: formData.slotNumber.trim(),
+            vehicle_type: formData.vehicleType,
             status: formData.status,
           },
         })
       } else {
-        await apiFetch(`/api/parking-locations/${selectedParkingId}/slots`, {
+        await apiFetch('/api/parking-slots', {
           method: 'POST',
           token,
           body: {
+            parking_location_id: Number(selectedParkingId),
             slot_number: formData.slotNumber.trim(),
+            vehicle_type: formData.vehicleType,
             status: formData.status,
           },
         })
@@ -109,6 +119,7 @@ function ParkingSlotManager({
     setErrorMessage('')
     setFormData({
       slotNumber: slot.slot_number,
+      vehicleType: String(slot.vehicle_type || 'mobil').toLowerCase(),
       status: slot.status,
     })
     setEditingId(slot.id)
@@ -133,16 +144,22 @@ function ParkingSlotManager({
     }
   }
 
-  const filteredSlots = slots.filter(
-    (s) => statusFilter === 'all' || s.status === statusFilter
-  )
+  const filteredSlots = slots.filter((s) => {
+    const matchStatus = statusFilter === 'all' || s.status === statusFilter
+    const vType = String(s.vehicle_type || 'mobil').toLowerCase()
+    const matchVehicle = vehicleFilter === 'all' || vType === vehicleFilter
+    return matchStatus && matchVehicle
+  })
 
   return (
     <div className="page-container">
       <div className="page-header">
         <div>
           <h2>Parking Slots</h2>
-          <p>Manage parking slots and their current status.</p>
+          <p>
+            Manage individual parking slots, vehicle types (Motor / Mobil), and
+            operational statuses.
+          </p>
         </div>
 
         <button
@@ -151,7 +168,11 @@ function ParkingSlotManager({
           disabled={!selectedParkingId}
           onClick={() => {
             setEditingId(null)
-            setFormData({ slotNumber: '', status: 'available' })
+            setFormData({
+              slotNumber: '',
+              vehicleType: 'mobil',
+              status: 'available',
+            })
             setShowForm(true)
           }}
         >
@@ -179,24 +200,49 @@ function ParkingSlotManager({
           </select>
         </div>
 
-        <div className="chip-row">
-          {[
-            'all',
-            'available',
-            'held',
-            'reserved',
-            'occupied',
-            'maintenance',
-          ].map((st) => (
-            <button
-              key={st}
-              type="button"
-              className={`filter-chip ${statusFilter === st ? 'active' : ''}`}
-              onClick={() => setStatusFilter(st)}
-            >
-              {st === 'all' ? `All (${slots.length})` : formatLabelStatus(st)}
-            </button>
-          ))}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <div className="chip-row">
+            {[
+              { key: 'all', label: `All Vehicles (${slots.length})` },
+              {
+                key: 'mobil',
+                label: `Mobil (${slots.filter((s) => (s.vehicle_type || 'mobil') === 'mobil').length})`,
+              },
+              {
+                key: 'motor',
+                label: `Motor (${slots.filter((s) => s.vehicle_type === 'motor').length})`,
+              },
+            ].map((vt) => (
+              <button
+                key={vt.key}
+                type="button"
+                className={`filter-chip ${vehicleFilter === vt.key ? 'active' : ''}`}
+                onClick={() => setVehicleFilter(vt.key)}
+              >
+                {vt.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="chip-row">
+            {[
+              'all',
+              'available',
+              'held',
+              'reserved',
+              'occupied',
+              'maintenance',
+            ].map((st) => (
+              <button
+                key={st}
+                type="button"
+                className={`filter-chip ${statusFilter === st ? 'active' : ''}`}
+                onClick={() => setStatusFilter(st)}
+              >
+                {st === 'all' ? 'All Status' : formatLabelStatus(st)}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -211,19 +257,33 @@ function ParkingSlotManager({
           <h3>{editingId ? 'Edit Parking Slot' : 'Add Parking Slot'}</h3>
 
           <form onSubmit={handleSubmit}>
-            <div className="form-grid-2">
+            <div className="form-grid-3">
               <div className="form-field">
                 <label htmlFor="slot-number">Slot Number</label>
                 <input
                   id="slot-number"
                   type="text"
-                  placeholder="Example: S-21 or A-01"
+                  placeholder="Example: S-21 or M-01"
                   value={formData.slotNumber}
                   onChange={(e) =>
                     setFormData({ ...formData, slotNumber: e.target.value })
                   }
                   required
                 />
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="slot-vehicle-type">Vehicle Type</label>
+                <select
+                  id="slot-vehicle-type"
+                  value={formData.vehicleType}
+                  onChange={(e) =>
+                    setFormData({ ...formData, vehicleType: e.target.value })
+                  }
+                >
+                  <option value="mobil">Mobil (Car)</option>
+                  <option value="motor">Motor (Motorcycle)</option>
+                </select>
               </div>
 
               <div className="form-field">
@@ -280,40 +340,48 @@ function ParkingSlotManager({
         </div>
       ) : (
         <div className="slot-list">
-          {filteredSlots.map((slot) => (
-            <div className="slot-card" key={slot.id}>
-              <div className="slot-card-left">
-                <div
-                  className={`icon-badge sm status-${slot.status.toLowerCase()}`}
-                >
-                  <SquareParking size={17} />
+          {filteredSlots.map((slot) => {
+            const vType = String(slot.vehicle_type || 'mobil').toLowerCase()
+            return (
+              <div className="slot-card" key={slot.id}>
+                <div className="slot-card-left">
+                  <div
+                    className={`icon-badge sm status-${slot.status.toLowerCase()}`}
+                  >
+                    {vType === 'motor' ? <Bike size={17} /> : <Car size={17} />}
+                  </div>
+                  <div>
+                    <h3>
+                      Slot {slot.slot_number}{' '}
+                      <span className="vehicle-pill" style={{ marginLeft: '6px' }}>
+                        {formatVehicleLabel(vType)}
+                      </span>
+                    </h3>
+                    <p>Status: {formatLabelStatus(slot.status)}</p>
+                  </div>
                 </div>
-                <div>
-                  <h3>Slot {slot.slot_number}</h3>
-                  <p>Status: {formatLabelStatus(slot.status)}</p>
-                </div>
-              </div>
 
-              <div className="card-actions">
-                <button
-                  type="button"
-                  className="btn-ghost"
-                  onClick={() => handleEdit(slot)}
-                >
-                  <Pencil size={14} />
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  className="btn-danger-ghost"
-                  onClick={() => handleDelete(slot.id)}
-                >
-                  <Trash2 size={14} />
-                  Delete
-                </button>
+                <div className="card-actions">
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => handleEdit(slot)}
+                  >
+                    <Pencil size={14} />
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-danger-ghost"
+                    onClick={() => handleDelete(slot.id)}
+                  >
+                    <Trash2 size={14} />
+                    Delete
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
       )}
     </div>

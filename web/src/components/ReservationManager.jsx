@@ -1,11 +1,19 @@
 import { useEffect, useState } from 'react'
-import { CalendarCheck, Car, CheckCircle2, XCircle } from 'lucide-react'
+import {
+  Bike,
+  CalendarCheck,
+  Car,
+  CheckCircle2,
+  QrCode,
+  XCircle,
+} from 'lucide-react'
 import {
   AuthError,
   apiFetch,
   calculateHours,
   formatDateTimeRange,
   formatLabelStatus,
+  formatVehicleLabel,
 } from '../api'
 
 function getDefaultBookingTimes() {
@@ -31,12 +39,15 @@ function ReservationManager({
   bookingDraft,
   onReservationCreated,
   onAdminUpdateStatus,
+  onAdminVerifyPayment,
+  onNavigate,
   onAuthExpired,
 }) {
   const isAdmin = currentUser.role === 'admin'
   const defaults = getDefaultBookingTimes()
 
   const [userParkingId, setUserParkingId] = useState('')
+  const [userVehicleType, setUserVehicleType] = useState('')
   const [userSlotId, setUserSlotId] = useState(null)
   const [formData, setFormData] = useState({
     date: defaults.date,
@@ -49,17 +60,12 @@ function ReservationManager({
   const [slotState, setSlotState] = useState({ key: '', items: [] })
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
-  const [successMessage, setSuccessMessage] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
 
   const activeParkingId =
     userParkingId || bookingDraft?.locationId || parkingData[0]?.id || ''
-  const activeSlotId =
-    userSlotId !== null
-      ? userSlotId
-      : bookingDraft?.slotId
-        ? String(bookingDraft.slotId)
-        : ''
+  const activeVehicleType =
+    userVehicleType || bookingDraft?.vehicleType || 'mobil'
 
   const slotRequestKey = `${activeParkingId}:${reloadSlotsCount}`
 
@@ -101,7 +107,10 @@ function ReservationManager({
         <div className="page-header">
           <div>
             <h2>Reservations</h2>
-            <p>View, monitor, and update client parking reservations.</p>
+            <p>
+              View, monitor, verify QRIS payments, and update client parking
+              reservations.
+            </p>
           </div>
 
           <div className="chip-row">
@@ -144,7 +153,7 @@ function ReservationManager({
               <span>Slot</span>
               <span>Schedule</span>
               <span>Vehicle</span>
-              <span>Status</span>
+              <span>Status / Code</span>
               <span>Actions</span>
             </div>
 
@@ -161,15 +170,57 @@ function ReservationManager({
                     reservation.end_time
                   )}
                 </span>
-                <span>{reservation.vehicle_number}</span>
+                <span>
+                  <strong>
+                    {formatVehicleLabel(reservation.vehicle_type)}
+                  </strong>
+                  <br />
+                  <small style={{ color: 'var(--text-muted)' }}>
+                    {reservation.vehicle_number}
+                  </small>
+                </span>
                 <span>
                   <span
                     className={`table-badge status-${String(reservation.status).toLowerCase()}`}
                   >
                     {formatLabelStatus(reservation.status)}
                   </span>
+                  {reservation.payment_code && (
+                    <small
+                      style={{
+                        display: 'block',
+                        fontSize: '11px',
+                        marginTop: '3px',
+                        color: 'var(--text-muted)',
+                      }}
+                    >
+                      {reservation.payment_code}
+                    </small>
+                  )}
                 </span>
-                <span style={{ display: 'flex', gap: '6px' }}>
+                <span style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                  {reservation.status === 'confirmed' &&
+                    reservation.payment_id &&
+                    !reservation.payment_verified && (
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        style={{ padding: '6px 10px', fontSize: '11.5px' }}
+                        onClick={async () => {
+                          setErrorMessage('')
+                          try {
+                            await onAdminVerifyPayment(reservation.id)
+                          } catch (err) {
+                            setErrorMessage(err.message)
+                          }
+                        }}
+                        title="Verify QRIS Payment"
+                      >
+                        <QrCode size={13} />
+                        Verify
+                      </button>
+                    )}
+
                   {(reservation.status === 'confirmed' ||
                     reservation.status === 'paid') && (
                     <>
@@ -223,7 +274,26 @@ function ReservationManager({
     )
   }
 
-  const availableSlots = slots.filter((slot) => slot.status === 'available')
+  // Filter open slots strictly by selected vehicleType (Evaluasi 7B & 7C)
+  const availableMatchingSlots = slots.filter(
+    (slot) =>
+      slot.status === 'available' &&
+      String(slot.vehicle_type || 'mobil').toLowerCase() === activeVehicleType
+  )
+
+  const resolvedSlotId =
+    userSlotId !== null &&
+    availableMatchingSlots.some((s) => String(s.id) === String(userSlotId))
+      ? String(userSlotId)
+      : bookingDraft?.slotId &&
+          availableMatchingSlots.some(
+            (s) => String(s.id) === String(bookingDraft.slotId)
+          )
+        ? String(bookingDraft.slotId)
+        : availableMatchingSlots[0]
+          ? String(availableMatchingSlots[0].id)
+          : ''
+
   const selectedParking = parkingData.find(
     (p) => Number(p.id) === Number(activeParkingId)
   )
@@ -248,10 +318,11 @@ function ReservationManager({
   async function handleSubmit(event) {
     event.preventDefault()
     setErrorMessage('')
-    setSuccessMessage('')
 
-    if (!activeSlotId) {
-      setErrorMessage('Please select an available parking slot.')
+    if (!resolvedSlotId) {
+      setErrorMessage(
+        `Please select an available ${formatVehicleLabel(activeVehicleType)} parking slot.`
+      )
       return
     }
     if (!formData.vehicleNumber.trim()) {
@@ -265,19 +336,18 @@ function ReservationManager({
 
     setIsSubmitting(true)
     try {
-      await onReservationCreated({
-        parking_slot_id: Number(activeSlotId),
+      const created = await onReservationCreated({
+        parking_slot_id: Number(resolvedSlotId),
         start_time: startIso,
         end_time: endIso,
         vehicle_number: formData.vehicleNumber.trim(),
+        vehicle_type: activeVehicleType,
       })
 
-      setSuccessMessage(
-        'Reservation confirmed! You can complete payment now or view it in My Reservations.'
-      )
-      setUserSlotId('')
-      setFormData((prev) => ({ ...prev, vehicleNumber: '' }))
       setReloadSlotsCount((c) => c + 1)
+      if (onNavigate && created?.id) {
+        onNavigate('payment', { reservationId: created.id })
+      }
     } catch (err) {
       setErrorMessage(err.message || 'Failed to create reservation.')
     } finally {
@@ -290,14 +360,53 @@ function ReservationManager({
       <div className="page-header">
         <div>
           <h2>Make a Reservation</h2>
-          <p>Reserve an available parking slot for your vehicle.</p>
+          <p>
+            Choose your vehicle type (Mobil or Motor), pick a matching open
+            slot, and proceed to QRIS payment.
+          </p>
         </div>
       </div>
 
-      {successMessage && <p className="success-message">{successMessage}</p>}
-
-      <div className="form-card" style={{ maxWidth: '720px' }}>
+      <div className="form-card" style={{ maxWidth: '760px' }}>
         <form onSubmit={handleSubmit}>
+          {/* Vehicle Type Selector (Evaluasi 7B) */}
+          <div className="form-field">
+            <label>Vehicle Type</label>
+            <div className="vehicle-type-toggle">
+              <button
+                type="button"
+                className={`vehicle-type-option ${activeVehicleType === 'mobil' ? 'active' : ''}`}
+                onClick={() => {
+                  setErrorMessage('')
+                  setUserVehicleType('mobil')
+                  setUserSlotId('')
+                }}
+              >
+                <Car size={18} />
+                <div>
+                  <strong>Mobil (Car)</strong>
+                  <span>Standard four-wheel bay</span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                className={`vehicle-type-option ${activeVehicleType === 'motor' ? 'active' : ''}`}
+                onClick={() => {
+                  setErrorMessage('')
+                  setUserVehicleType('motor')
+                  setUserSlotId('')
+                }}
+              >
+                <Bike size={18} />
+                <div>
+                  <strong>Motor (Motorcycle)</strong>
+                  <span>Dedicated two-wheel bay</span>
+                </div>
+              </button>
+            </div>
+          </div>
+
           <div className="form-grid-2">
             <div className="form-field">
               <label htmlFor="res-parking">Parking Location</label>
@@ -313,7 +422,7 @@ function ReservationManager({
               >
                 {parkingData.map((parking) => (
                   <option key={parking.id} value={parking.id}>
-                    {parking.name} ({parking.address} · Rp{' '}
+                    {parking.name} (Rp{' '}
                     {Number(parking.price_per_hour).toLocaleString('id-ID')}/hr)
                   </option>
                 ))}
@@ -321,33 +430,42 @@ function ReservationManager({
             </div>
 
             <div className="form-field">
-              <label htmlFor="res-slot">Available Parking Slot</label>
+              <label htmlFor="res-slot">
+                Available {formatVehicleLabel(activeVehicleType)} Slot
+              </label>
               <select
                 id="res-slot"
-                value={activeSlotId}
+                value={resolvedSlotId}
                 onChange={(e) => {
                   setErrorMessage('')
                   setUserSlotId(e.target.value)
                 }}
-                disabled={slotsLoading || availableSlots.length === 0}
+                disabled={slotsLoading || availableMatchingSlots.length === 0}
                 required
               >
-                <option value="">
-                  {slotsLoading ? 'Loading slots...' : 'Select an open slot'}
-                </option>
-                {availableSlots.map((slot) => (
-                  <option key={slot.id} value={slot.id}>
-                    {slot.slot_number} (Available)
+                {slotsLoading ? (
+                  <option value="">Loading slots...</option>
+                ) : availableMatchingSlots.length === 0 ? (
+                  <option value="">
+                    No open {formatVehicleLabel(activeVehicleType)} slots
                   </option>
-                ))}
+                ) : (
+                  availableMatchingSlots.map((slot) => (
+                    <option key={slot.id} value={slot.id}>
+                      {slot.slot_number} ({formatVehicleLabel(slot.vehicle_type)}{' '}
+                      · Available)
+                    </option>
+                  ))
+                )}
               </select>
             </div>
           </div>
 
-          {!slotsLoading && availableSlots.length === 0 && (
+          {!slotsLoading && availableMatchingSlots.length === 0 && (
             <p className="form-message">
-              No available slots for this parking location. Please choose
-              another location.
+              No available {formatVehicleLabel(activeVehicleType)} slots at this
+              location right now. Try switching vehicle type or choosing another
+              location.
             </p>
           )}
 
@@ -371,7 +489,11 @@ function ReservationManager({
               <input
                 id="res-vehicle"
                 type="text"
-                placeholder="Example: B 1234 ABC"
+                placeholder={
+                  activeVehicleType === 'motor'
+                    ? 'Example: B 4567 XYZ'
+                    : 'Example: B 1234 ABC'
+                }
                 value={formData.vehicleNumber}
                 onChange={(e) => {
                   setErrorMessage('')
@@ -415,6 +537,10 @@ function ReservationManager({
           {estHours > 0 && selectedParking && (
             <div className="payment-summary">
               <p>
+                <strong>Vehicle Type:</strong>{' '}
+                {formatVehicleLabel(activeVehicleType)}
+              </p>
+              <p>
                 <strong>Estimated Duration:</strong> {estHours} hour(s) at Rp{' '}
                 {Number(selectedParking.price_per_hour).toLocaleString('id-ID')}
                 /hour
@@ -430,11 +556,13 @@ function ReservationManager({
           <button
             type="submit"
             className="btn-primary"
-            disabled={isSubmitting || availableSlots.length === 0}
+            disabled={isSubmitting || availableMatchingSlots.length === 0}
             style={{ marginTop: '6px' }}
           >
-            <Car size={16} />
-            {isSubmitting ? 'Confirming Reservation...' : 'Confirm Reservation'}
+            <QrCode size={16} />
+            {isSubmitting
+              ? 'Creating Reservation...'
+              : 'Reserve & Continue to QRIS Payment'}
           </button>
         </form>
       </div>

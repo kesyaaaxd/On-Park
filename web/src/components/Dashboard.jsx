@@ -1,11 +1,18 @@
 import {
+  Bike,
   CalendarCheck,
   CalendarClock,
   Car,
   MapPin,
   Search,
 } from 'lucide-react'
-import { formatDateTimeRange, formatLabelStatus } from '../api'
+import {
+  DEFAULT_LOCATION_IMAGE,
+  extractCityLabel,
+  formatDateTimeRange,
+  formatLabelStatus,
+  formatVehicleLabel,
+} from '../api'
 
 function Dashboard({
   currentUser,
@@ -14,6 +21,7 @@ function Dashboard({
   onNavigate,
 }) {
   const isAdmin = currentUser.role === 'admin'
+  const displayName = currentUser.fullName || currentUser.username
   const todayStr = new Date().toLocaleDateString('en-GB', {
     day: '2-digit',
     month: 'short',
@@ -48,7 +56,7 @@ function Dashboard({
       <div className="dashboard page-container">
         <div className="dashboard-welcome-row">
           <div>
-            <h2>Welcome back, {currentUser.username}!</h2>
+            <h2>Welcome back, {displayName}!</h2>
             <p>Here&apos;s what&apos;s happening across your parking network.</p>
           </div>
           <div className="date-pill">{todayStr} · Today</div>
@@ -70,7 +78,7 @@ function Dashboard({
             <div>
               <h3>Total Parking Slots</h3>
               <p className="stat-number">{totalSlots}</p>
-              <p className="stat-caption">Across your parking network</p>
+              <p className="stat-caption">Mobil &amp; Motor network capacity</p>
             </div>
             <div className="icon-badge">
               <Car size={21} />
@@ -199,7 +207,7 @@ function Dashboard({
               </strong>
               <p>
                 {roomiestLocation
-                  ? `${roomiestLocation.available_slots} free spaces in ${roomiestLocation.address} · Rp ${Number(roomiestLocation.price_per_hour).toLocaleString('id-ID')}/hour.`
+                  ? `${roomiestLocation.available_slots} free spaces (${roomiestLocation.available_mobil_slots ?? 0} Mobil · ${roomiestLocation.available_motor_slots ?? 0} Motor) · Rp ${Number(roomiestLocation.price_per_hour).toLocaleString('id-ID')}/hour.`
                   : 'Create a parking location to start monitoring live capacity.'}
               </p>
             </div>
@@ -232,7 +240,8 @@ function Dashboard({
                         {res.client_name || res.username}
                       </strong>
                       <div style={{ fontSize: '12px' }}>
-                        {res.parking_name} · Slot {res.slot_number} (
+                        {res.parking_name} · Slot {res.slot_number} ·{' '}
+                        {formatVehicleLabel(res.vehicle_type)} (
                         {res.vehicle_number})
                       </div>
                     </div>
@@ -283,8 +292,11 @@ function Dashboard({
     <div className="dashboard page-container">
       <div className="dashboard-welcome-row">
         <div>
-          <h2>Welcome back, {currentUser.username}!</h2>
-          <p>Discover available spots, reserve ahead, and manage your bookings.</p>
+          <h2>Welcome back, {displayName}!</h2>
+          <p>
+            Discover available spots on the live map, reserve for motor or
+            mobil, and pay via QRIS.
+          </p>
         </div>
         <div className="date-pill">{todayStr}</div>
       </div>
@@ -297,32 +309,52 @@ function Dashboard({
           onClick={() => onNavigate('find-parking')}
         >
           <Search size={15} />
-          Explore All &amp; AI Assistant
+          Explore Map &amp; Slots
         </button>
       </div>
 
       {parkingLocations.length === 0 ? (
         <div className="form-card empty-card">
           <h3>No Parking Locations Yet</h3>
-          <p>Parking locations will appear here once added by an administrator.</p>
+          <p>
+            Parking locations will appear here once added by an administrator.
+          </p>
         </div>
       ) : (
         <div className="parking-list">
           {parkingLocations.map((parking) => (
             <div className="parking-card" key={parking.id}>
-              <div className="parking-card-top">
-                <div className="icon-badge brand">
-                  <MapPin size={20} />
-                </div>
-                <span className="pill-tag">{parking.address}</span>
+              <div className="location-card-media">
+                <img
+                  src={parking.image_url || DEFAULT_LOCATION_IMAGE}
+                  alt={parking.name}
+                  loading="lazy"
+                  onError={(e) => {
+                    e.currentTarget.src = DEFAULT_LOCATION_IMAGE
+                  }}
+                />
+                <span className="location-city-overlay">
+                  {extractCityLabel(parking.address)}
+                </span>
               </div>
 
-              <small>Parking Location</small>
               <h3>{parking.name}</h3>
-              <p>
-                {parking.available_slots} /{' '}
-                {parking.slot_count ?? parking.total_slots} slots available
+              <p className="location-address-line">
+                <MapPin size={14} />
+                <span>{parking.address}</span>
               </p>
+
+              <div className="vehicle-count-row">
+                <span className="vehicle-pill">
+                  <Car size={13} />
+                  {parking.available_mobil_slots ?? 0} Mobil open
+                </span>
+                <span className="vehicle-pill">
+                  <Bike size={13} />
+                  {parking.available_motor_slots ?? 0} Motor open
+                </span>
+              </div>
+
               <p className="parking-price">
                 Rp {Number(parking.price_per_hour).toLocaleString('id-ID')}/hour
               </p>
@@ -331,15 +363,19 @@ function Dashboard({
                 <button
                   type="button"
                   className="btn-ghost"
-                  onClick={() => onNavigate('find-parking', { locationId: parking.id })}
+                  onClick={() =>
+                    onNavigate('find-parking', { locationId: parking.id })
+                  }
                 >
                   <Search size={15} />
-                  View Slots
+                  Map &amp; Slots
                 </button>
                 <button
                   type="button"
                   className="btn-primary"
-                  onClick={() => onNavigate('reservations', { locationId: parking.id })}
+                  onClick={() =>
+                    onNavigate('reservations', { locationId: parking.id })
+                  }
                 >
                   Reserve
                 </button>
@@ -360,19 +396,22 @@ function Dashboard({
             className="btn-ghost"
             onClick={() => onNavigate('my-reservations')}
           >
-            View All
+            Manage All
           </button>
         </div>
 
         {reservations.length === 0 ? (
           <p style={{ color: 'var(--text-muted)' }}>
-            You have no reservations yet. Choose a location above to reserve a slot!
+            You have no reservations yet. Choose a location above to reserve a
+            slot!
           </p>
         ) : (
           <div className="snapshot-list">
             {reservations.slice(0, 4).map((reservation) => (
               <div className="snapshot-row" key={reservation.id}>
-                <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+                <div
+                  style={{ display: 'flex', gap: '12px', alignItems: 'center' }}
+                >
                   <div className="icon-badge sm">
                     <CalendarClock size={16} />
                   </div>
@@ -385,7 +424,8 @@ function Dashboard({
                         reservation.start_time,
                         reservation.end_time
                       )}{' '}
-                      · {reservation.vehicle_number}
+                      · {formatVehicleLabel(reservation.vehicle_type)} (
+                      {reservation.vehicle_number})
                     </div>
                   </div>
                 </div>

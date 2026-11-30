@@ -1,5 +1,8 @@
 import { API_URL } from './config'
 
+export const DEFAULT_LOCATION_IMAGE =
+  'https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=900&q=80'
+
 export class AuthError extends Error {
   constructor(message = 'Session expired. Please sign in again.') {
     super(message)
@@ -25,7 +28,9 @@ export async function apiFetch(path, { method = 'GET', token, body } = {}) {
   const data = await response.json().catch(() => ({}))
 
   if (response.status === 401) {
-    throw new AuthError(data.error || data.message || 'Authentication required.')
+    throw new AuthError(
+      data.error || data.message || 'Authentication required.'
+    )
   }
 
   if (!response.ok) {
@@ -35,6 +40,95 @@ export async function apiFetch(path, { method = 'GET', token, body } = {}) {
   }
 
   return data
+}
+
+// Compresses an uploaded File on an HTML5 canvas before sending to /api/upload
+export function readAndCompressImage(file, maxDimension = 1000) {
+  return new Promise((resolve, reject) => {
+    if (!file || !file.type.startsWith('image/')) {
+      reject(new Error('Please select a valid image file (JPG, PNG, WEBP).'))
+      return
+    }
+
+    const reader = new FileReader()
+    reader.onerror = () => reject(new Error('Could not read the selected file.'))
+    reader.onload = () => {
+      const img = new Image()
+      img.onerror = () => reject(new Error('Invalid image file.'))
+      img.onload = () => {
+        let { width, height } = img
+        if (width > maxDimension || height > maxDimension) {
+          if (width >= height) {
+            height = Math.round((height * maxDimension) / width)
+            width = maxDimension
+          } else {
+            width = Math.round((width * maxDimension) / height)
+            height = maxDimension
+          }
+        }
+        const canvas = document.createElement('canvas')
+        canvas.width = width
+        canvas.height = height
+        const ctx = canvas.getContext('2d')
+        ctx.drawImage(img, 0, 0, width, height)
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.84)
+        resolve(dataUrl)
+      }
+      img.src = reader.result
+    }
+    reader.readAsDataURL(file)
+  })
+}
+
+export async function uploadImageFile(file, token) {
+  const imageData = await readAndCompressImage(file)
+  const res = await apiFetch('/api/upload', {
+    method: 'POST',
+    token,
+    body: {
+      imageData,
+      fileName: file.name || 'onpark-image.jpg',
+    },
+  })
+  return res.url
+}
+
+export function extractCityLabel(address) {
+  if (!address) return 'Other'
+  const knownCities = [
+    'Jakarta',
+    'Tangerang',
+    'Bekasi',
+    'Depok',
+    'Bogor',
+    'Bandung',
+    'Surabaya',
+    'Semarang',
+    'Yogyakarta',
+    'Medan',
+    'Bali',
+  ]
+  const lower = String(address).toLowerCase()
+  for (const city of knownCities) {
+    if (lower.includes(city.toLowerCase())) {
+      return city
+    }
+  }
+  const parts = String(address)
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const candidate = parts[parts.length - 1] || parts[0] || 'Other'
+  return candidate.length > 22 ? `${candidate.slice(0, 20)}…` : candidate
+}
+
+export function getInitials(nameOrUsername) {
+  const clean = String(nameOrUsername || 'OP').trim()
+  const parts = clean.split(/\s+/).filter(Boolean)
+  if (parts.length >= 2) {
+    return (parts[0][0] + parts[1][0]).toUpperCase()
+  }
+  return clean.slice(0, 2).toUpperCase()
 }
 
 export function formatDateTimeRange(startIso, endIso) {
@@ -70,6 +164,12 @@ export function calculateHours(startIso, endIso) {
 
 export function formatLabelStatus(status) {
   if (!status) return ''
-  const s = String(status)
-  return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase()
+  const s = String(status).toLowerCase()
+  if (s === 'confirmed') return 'Pending Payment'
+  return s.charAt(0).toUpperCase() + s.slice(1)
+}
+
+export function formatVehicleLabel(vehicleType) {
+  const v = String(vehicleType || 'mobil').toLowerCase()
+  return v === 'motor' ? 'Motor' : 'Mobil'
 }

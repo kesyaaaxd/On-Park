@@ -1,20 +1,27 @@
 import { useState } from 'react'
 import {
   Banknote,
+  Bike,
   Car,
   CheckCircle2,
   Clock,
-  CreditCard,
   Plus,
+  QrCode,
   ReceiptText,
   SquareParking,
+  Trash2,
   XCircle,
 } from 'lucide-react'
-import { formatDateTimeRange, formatLabelStatus } from '../api'
+import {
+  formatDateTimeRange,
+  formatLabelStatus,
+  formatVehicleLabel,
+} from '../api'
 
 function MyReservations({
   reservationData,
   onCancelReservation,
+  onDeleteReservation,
   onNavigate,
 }) {
   const [busyId, setBusyId] = useState(null)
@@ -32,12 +39,27 @@ function MyReservations({
     }
   }
 
+  async function handleDelete(reservationId) {
+    setErrorMessage('')
+    setBusyId(reservationId)
+    try {
+      await onDeleteReservation(reservationId)
+    } catch (err) {
+      setErrorMessage(err.message || 'Could not delete reservation.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   return (
     <div className="page-container">
       <div className="page-header">
         <div>
           <h2>My Reservations</h2>
-          <p>View, pay, or cancel your parking reservations.</p>
+          <p>
+            Manage your bookings, complete QRIS payments, or cancel/remove
+            unpaid reservations.
+          </p>
         </div>
 
         <button
@@ -76,7 +98,10 @@ function MyReservations({
         <div className="my-reservation-list">
           {reservationData.map((reservation) => {
             const normalizedStatus = String(reservation.status).toLowerCase()
-            const isCancelling = busyId === reservation.id
+            const isBusy = busyId === reservation.id
+            const vType = String(
+              reservation.vehicle_type || 'mobil'
+            ).toLowerCase()
 
             return (
               <div className="my-reservation-card" key={reservation.id}>
@@ -99,7 +124,9 @@ function MyReservations({
                       <SquareParking size={14} />
                       Parking Slot
                     </span>
-                    <strong>{reservation.slot_number}</strong>
+                    <strong>
+                      {reservation.slot_number} ({formatVehicleLabel(vType)})
+                    </strong>
                   </div>
 
                   <div>
@@ -117,10 +144,16 @@ function MyReservations({
 
                   <div>
                     <span>
-                      <Car size={14} />
+                      {vType === 'motor' ? (
+                        <Bike size={14} />
+                      ) : (
+                        <Car size={14} />
+                      )}
                       Vehicle
                     </span>
-                    <strong>{reservation.vehicle_number}</strong>
+                    <strong>
+                      {formatVehicleLabel(vType)} · {reservation.vehicle_number}
+                    </strong>
                   </div>
                 </div>
 
@@ -136,8 +169,11 @@ function MyReservations({
                         <p>
                           Payment Method:{' '}
                           <strong>
-                            {reservation.payment_method || 'Recorded'}
+                            {reservation.payment_method || 'QRIS'}
                           </strong>
+                          {reservation.payment_code
+                            ? ` · Code: ${reservation.payment_code}`
+                            : ''}
                         </p>
                         <p>
                           Total Paid:{' '}
@@ -152,33 +188,85 @@ function MyReservations({
                     </div>
                   )}
 
+                {normalizedStatus === 'confirmed' &&
+                  reservation.payment_code &&
+                  reservation.payment_status === 'pending' && (
+                    <div
+                      className="payment-info"
+                      style={{
+                        background: 'var(--warning-soft)',
+                        borderColor: 'var(--warning-border)',
+                      }}
+                    >
+                      <div className="icon-badge warning sm">
+                        <QrCode size={16} />
+                      </div>
+                      <div>
+                        <p>
+                          Pending QRIS Code:{' '}
+                          <strong>{reservation.payment_code}</strong>
+                        </p>
+                        <p>
+                          Click <strong>Pay / Verify QRIS</strong> below to scan
+                          the QR code and verify before it expires.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
                 <div className="reservation-card-actions">
                   {normalizedStatus === 'confirmed' && (
                     <>
                       <button
                         type="button"
                         className="btn-danger-ghost"
-                        disabled={isCancelling}
+                        disabled={isBusy}
                         onClick={() => handleCancel(reservation.id)}
                       >
                         <XCircle size={15} />
-                        {isCancelling ? 'Cancelling...' : 'Cancel Reservation'}
+                        {isBusy ? 'Working...' : 'Cancel Reservation'}
+                      </button>
+
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        disabled={isBusy}
+                        onClick={() => handleDelete(reservation.id)}
+                        title="Delete unpaid reservation"
+                      >
+                        <Trash2 size={15} />
+                        Delete
                       </button>
 
                       <button
                         type="button"
                         className="btn-primary"
-                        disabled={isCancelling}
+                        disabled={isBusy}
                         onClick={() =>
                           onNavigate('payment', {
                             reservationId: reservation.id,
                           })
                         }
                       >
-                        <CreditCard size={15} />
-                        Pay Now
+                        <QrCode size={15} />
+                        {reservation.payment_code
+                          ? 'Pay / Verify QRIS'
+                          : 'Pay with QRIS'}
                       </button>
                     </>
+                  )}
+
+                  {(normalizedStatus === 'cancelled' ||
+                    normalizedStatus === 'completed') && (
+                    <button
+                      type="button"
+                      className="btn-danger-ghost"
+                      disabled={isBusy}
+                      onClick={() => handleDelete(reservation.id)}
+                    >
+                      <Trash2 size={15} />
+                      {isBusy ? 'Removing...' : 'Delete from History'}
+                    </button>
                   )}
 
                   {normalizedStatus === 'paid' && (
@@ -192,7 +280,7 @@ function MyReservations({
                       }
                     >
                       <CheckCircle2 size={15} />
-                      View Confirmation
+                      View Receipt
                     </button>
                   )}
                 </div>

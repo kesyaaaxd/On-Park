@@ -12,9 +12,10 @@ import {
   ReceiptText,
   RefreshCw,
   Search,
+  Settings,
   Sun,
-  User,
 } from 'lucide-react'
+import { getInitials } from '../api'
 import { OnParkMark } from './Login'
 
 const PAGE_TITLES = {
@@ -25,8 +26,9 @@ const PAGE_TITLES = {
   occupancy: 'Occupancy Monitoring',
   'find-parking': 'Find Parking',
   'my-reservations': 'My Reservations',
-  payment: 'Payment',
+  payment: 'QRIS Payment',
   confirmation: 'Reservation Confirmation',
+  profile: 'Profile & Settings',
 }
 
 function Navigation({
@@ -41,6 +43,7 @@ function Navigation({
   children,
 }) {
   const isAdmin = currentUser.role === 'admin'
+  const displayName = currentUser.fullName || currentUser.username
 
   const adminLinks = [
     { to: '/dashboard', label: 'Dashboard', Icon: LayoutDashboard },
@@ -48,14 +51,16 @@ function Navigation({
     { to: '/slots', label: 'Parking Slots', Icon: Car },
     { to: '/reservations', label: 'Reservations', Icon: CalendarCheck },
     { to: '/occupancy', label: 'Occupancy Monitoring', Icon: Gauge },
+    { to: '/profile', label: 'Profile & Settings', Icon: Settings },
   ]
 
   const clientLinks = [
     { to: '/dashboard', label: 'Dashboard', Icon: LayoutDashboard },
-    { to: '/find-parking', label: 'Find Parking', Icon: Search },
+    { to: '/find-parking', label: 'Find Parking & Map', Icon: Search },
     { to: '/reservations', label: 'Make Reservation', Icon: CalendarClock },
     { to: '/my-reservations', label: 'My Reservations', Icon: ReceiptText },
-    { to: '/payment', label: 'Payment', Icon: CreditCard },
+    { to: '/payment', label: 'QRIS Payment', Icon: CreditCard },
+    { to: '/profile', label: 'Profile & Settings', Icon: Settings },
   ]
 
   const links = isAdmin ? adminLinks : clientLinks
@@ -79,7 +84,24 @@ function Navigation({
           </div>
         </div>
 
-        <div className="sidebar-section-label">Workspace</div>
+        {/* Personalized User Card in Sidebar (Evaluasi 5A) */}
+        <Link to="/profile" className="sidebar-profile-card">
+          {currentUser.photoUrl ? (
+            <img
+              src={currentUser.photoUrl}
+              alt={displayName}
+              className="nav-avatar"
+            />
+          ) : (
+            <div className="nav-avatar initials">{getInitials(displayName)}</div>
+          )}
+          <div className="sidebar-profile-meta">
+            <strong>{displayName}</strong>
+            <span>{isAdmin ? 'Administrator' : 'Client'}</span>
+          </div>
+        </Link>
+
+        <div className="sidebar-section-label">Menu</div>
 
         <nav className="sidebar-nav-links">
           {links.map(({ to, label, Icon }) => (
@@ -106,8 +128,8 @@ function Navigation({
         </button>
 
         <div className="sidebar-workspace-card">
-          <small>On Park Workspace</small>
-          <strong>Everything is connected.</strong>
+          <small>On Park Network</small>
+          <strong>Live &amp; Synchronized</strong>
           <span className="sidebar-online-dot">
             {locationCount} location{locationCount === 1 ? '' : 's'} online
           </span>
@@ -146,15 +168,23 @@ function Navigation({
               {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
             </button>
 
-            <div className="user-chip">
-              <User size={16} />
+            <Link to="/profile" className="user-chip" style={{ textDecoration: 'none' }}>
+              {currentUser.photoUrl ? (
+                <img
+                  src={currentUser.photoUrl}
+                  alt={displayName}
+                  className="nav-avatar sm"
+                />
+              ) : (
+                <div className="nav-avatar sm initials">
+                  {getInitials(displayName)}
+                </div>
+              )}
               <div className="user-chip-text">
-                <strong>{currentUser.username}</strong>
-                <span>
-                  {isAdmin ? 'Administrator' : 'Client'}
-                </span>
+                <strong>{displayName}</strong>
+                <span>{isAdmin ? 'Administrator' : 'Client'}</span>
               </div>
-            </div>
+            </Link>
 
             <button type="button" className="btn-ghost" onClick={onLogout}>
               <LogOut size={15} />

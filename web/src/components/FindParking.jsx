@@ -1,13 +1,21 @@
 import { useEffect, useState } from 'react'
 import {
   ArrowRight,
+  Bike,
   Car,
   MapPin,
   Search,
-  Sparkles,
   SquareParking,
 } from 'lucide-react'
-import { AuthError, apiFetch, formatLabelStatus } from '../api'
+import {
+  AuthError,
+  DEFAULT_LOCATION_IMAGE,
+  apiFetch,
+  extractCityLabel,
+  formatLabelStatus,
+  formatVehicleLabel,
+} from '../api'
+import ParkingMap from './ParkingMap'
 
 function FindParking({
   token,
@@ -18,18 +26,13 @@ function FindParking({
 }) {
   const [selectedCity, setSelectedCity] = useState('All')
   const [searchQuery, setSearchQuery] = useState('')
+  const [vehicleFilter, setVehicleFilter] = useState('all')
   const [userLocationId, setUserLocationId] = useState('')
   const [slotData, setSlotData] = useState({
     forId: null,
     items: [],
     error: '',
   })
-
-  // AI Parking Assistant 3-state pattern (empty, loading, success, error)
-  const [aiPreference, setAiPreference] = useState('')
-  const [aiState, setAiState] = useState('empty')
-  const [aiSuggestion, setAiSuggestion] = useState('')
-  const [aiError, setAiError] = useState('')
 
   const selectedLocationId =
     userLocationId || initialLocationId || parkingData[0]?.id || ''
@@ -69,42 +72,16 @@ function FindParking({
   const slots = slotData.items
   const slotsError = slotData.error
 
-  async function handleAskAi(event) {
-    event.preventDefault()
-    setAiState('loading')
-    setAiError('')
-
-    try {
-      const data = await apiFetch('/api/ai/suggest-spot', {
-        method: 'POST',
-        token,
-        body: {
-          preference: aiPreference,
-          duration_hours: 2,
-        },
-      })
-      setAiSuggestion(data.suggestion)
-      setAiState('success')
-    } catch (err) {
-      if (err instanceof AuthError) {
-        onAuthExpired()
-        return
-      }
-      setAiError(
-        err.message ||
-          'Could not generate parking recommendation right now. Please try again.'
-      )
-      setAiState('error')
-    }
-  }
-
   const cities = [
     'All',
-    ...Array.from(new Set(parkingData.map((item) => item.address))),
+    ...Array.from(
+      new Set(parkingData.map((item) => extractCityLabel(item.address)))
+    ),
   ]
 
   const filteredLocations = parkingData.filter((loc) => {
-    const matchesCity = selectedCity === 'All' || loc.address === selectedCity
+    const cityLabel = extractCityLabel(loc.address)
+    const matchesCity = selectedCity === 'All' || cityLabel === selectedCity
     const q = searchQuery.trim().toLowerCase()
     const matchesSearch =
       !q ||
@@ -117,89 +94,33 @@ function FindParking({
     (loc) => Number(loc.id) === Number(selectedLocationId)
   )
 
+  const filteredSlots = slots.filter((slot) => {
+    if (vehicleFilter === 'all') return true
+    return String(slot.vehicle_type || 'mobil').toLowerCase() === vehicleFilter
+  })
+
   return (
     <div className="page-container">
       <div className="page-header">
         <div>
-          <h2>Find Parking</h2>
+          <h2>Find Parking &amp; Live Map</h2>
           <p>
-            Browse live parking availability across locations and pick an open
-            slot.
+            Explore parking locations on the interactive map, inspect facility
+            photos, and select an available Motor or Mobil slot.
           </p>
         </div>
       </div>
 
-      {/* AI Spot Recommender (Week 11 pattern with honest AI-generated badge) */}
-      <div className="ai-assistant-card">
-        <div className="ai-header-row">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div className="icon-badge sm brand">
-              <Sparkles size={17} />
-            </div>
-            <div>
-              <h3 style={{ fontSize: '16px', fontWeight: 800 }}>
-                Smart Parking Spot Assistant
-              </h3>
-              <p
-                style={{
-                  margin: 0,
-                  fontSize: '12.5px',
-                  color: 'var(--text-muted)',
-                }}
-              >
-                Ask for the best location or budget-friendly spot based on live
-                availability.
-              </p>
-            </div>
-          </div>
-          <span className="ai-badge">
-            <Sparkles size={12} />
-            AI-generated
-          </span>
-        </div>
-
-        <form className="ai-input-row" onSubmit={handleAskAi}>
-          <input
-            type="text"
-            className="neu-input"
-            placeholder="Optional: e.g. Cheapest parking near Jakarta for 3 hours..."
-            value={aiPreference}
-            onChange={(e) => setAiPreference(e.target.value)}
-          />
-          <button
-            type="submit"
-            className="btn-primary"
-            disabled={aiState === 'loading'}
-          >
-            <Sparkles size={15} />
-            {aiState === 'loading' ? 'Analyzing live spots...' : 'Suggest Best Spot'}
-          </button>
-        </form>
-
-        {aiState === 'error' && (
-          <div style={{ marginTop: '12px' }}>
-            <p className="error-message">{aiError}</p>
-          </div>
-        )}
-
-        {aiState === 'success' && aiSuggestion && (
-          <div className="ai-output-box">
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                marginBottom: '6px',
-              }}
-            >
-              <strong style={{ fontSize: '12.5px' }}>
-                Recommended Parking Option
-              </strong>
-              <span className="ai-badge">AI-generated</span>
-            </div>
-            <p style={{ margin: 0 }}>{aiSuggestion}</p>
-          </div>
-        )}
+      {/* Real Interactive OpenStreetMap (Evaluasi 1C) */}
+      <div className="neu-card" style={{ padding: '18px', marginBottom: '24px' }}>
+        <ParkingMap
+          mode="browse"
+          token={token}
+          locations={filteredLocations}
+          selectedLocationId={selectedLocationId}
+          onSelectLocation={(locId) => setUserLocationId(locId)}
+          height={310}
+        />
       </div>
 
       <div className="toolbar-row">
@@ -220,7 +141,7 @@ function FindParking({
           <Search size={15} />
           <input
             type="text"
-            placeholder="Search locations..."
+            placeholder="Search by name or street address..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -249,19 +170,37 @@ function FindParking({
                     : undefined
                 }
               >
-                <div className="parking-card-top">
-                  <div className="icon-badge brand">
-                    <MapPin size={20} />
-                  </div>
-                  <span className="pill-tag">{loc.address}</span>
+                <div className="location-card-media">
+                  <img
+                    src={loc.image_url || DEFAULT_LOCATION_IMAGE}
+                    alt={loc.name}
+                    loading="lazy"
+                    onError={(e) => {
+                      e.currentTarget.src = DEFAULT_LOCATION_IMAGE
+                    }}
+                  />
+                  <span className="location-city-overlay">
+                    {extractCityLabel(loc.address)}
+                  </span>
                 </div>
 
-                <small>Parking Location</small>
                 <h3>{loc.name}</h3>
-                <p>
-                  <strong>{loc.available_slots}</strong> /{' '}
-                  {loc.slot_count ?? loc.total_slots} slots available
+                <p className="location-address-line">
+                  <MapPin size={14} />
+                  <span>{loc.address}</span>
                 </p>
+
+                <div className="vehicle-count-row">
+                  <span className="vehicle-pill">
+                    <Car size={13} />
+                    {loc.available_mobil_slots ?? 0} Mobil open
+                  </span>
+                  <span className="vehicle-pill">
+                    <Bike size={13} />
+                    {loc.available_motor_slots ?? 0} Motor open
+                  </span>
+                </div>
+
                 <p className="parking-price">
                   Rp {Number(loc.price_per_hour).toLocaleString('id-ID')}/hour
                 </p>
@@ -278,7 +217,11 @@ function FindParking({
                     type="button"
                     className="btn-primary"
                     onClick={() =>
-                      onSelectSlotForBooking({ locationId: loc.id, slotId: '' })
+                      onSelectSlotForBooking({
+                        locationId: loc.id,
+                        slotId: '',
+                        vehicleType: 'mobil',
+                      })
                     }
                   >
                     Book Here
@@ -291,38 +234,83 @@ function FindParking({
         </div>
       )}
 
+      {/* Selected Location Detail + Live Slot Grid */}
       {selectedLocation && (
         <div className="neu-card analytics-card">
-          <div className="occupancy-header">
-            <div>
-              <h3>Slots at {selectedLocation.name}</h3>
-              <p>
-                <MapPin size={14} />
-                {selectedLocation.address} · Click any green Available slot to
-                reserve immediately
+          <div className="location-detail-banner">
+            <img
+              src={selectedLocation.image_url || DEFAULT_LOCATION_IMAGE}
+              alt={selectedLocation.name}
+              className="location-detail-img"
+              onError={(e) => {
+                e.currentTarget.src = DEFAULT_LOCATION_IMAGE
+              }}
+            />
+            <div style={{ flex: 1 }}>
+              <span className="pill-tag">
+                {selectedLocation.available_slots} /{' '}
+                {selectedLocation.slot_count ?? selectedLocation.total_slots}{' '}
+                open
+              </span>
+              <h3 style={{ fontSize: '20px', marginTop: '8px' }}>
+                {selectedLocation.name}
+              </h3>
+              <p
+                style={{
+                  margin: '4px 0 10px',
+                  color: 'var(--text-muted)',
+                  fontSize: '13.5px',
+                }}
+              >
+                <MapPin size={14} style={{ verticalAlign: '-2px' }} />{' '}
+                {selectedLocation.address}
+                {selectedLocation.latitude != null &&
+                  selectedLocation.longitude != null &&
+                  ` (${Number(selectedLocation.latitude).toFixed(4)}, ${Number(selectedLocation.longitude).toFixed(4)})`}
               </p>
+
+              <div className="chip-row">
+                {[
+                  { key: 'all', label: `All Slots (${slots.length})` },
+                  {
+                    key: 'mobil',
+                    label: `Mobil (${slots.filter((s) => (s.vehicle_type || 'mobil') === 'mobil').length})`,
+                  },
+                  {
+                    key: 'motor',
+                    label: `Motor (${slots.filter((s) => s.vehicle_type === 'motor').length})`,
+                  },
+                ].map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    className={`filter-chip ${vehicleFilter === tab.key ? 'active' : ''}`}
+                    onClick={() => setVehicleFilter(tab.key)}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
             </div>
-            <span className="pill-tag">
-              {selectedLocation.available_slots} open
-            </span>
           </div>
 
           {slotsLoading ? (
             <p style={{ color: 'var(--text-muted)' }}>Loading slots...</p>
           ) : slotsError ? (
             <p className="error-message">{slotsError}</p>
-          ) : slots.length === 0 ? (
+          ) : filteredSlots.length === 0 ? (
             <div className="empty-card">
               <div className="icon-badge neutral lg">
                 <SquareParking size={26} />
               </div>
-              <h3>No Slots Configured</h3>
-              <p>This location does not have individual slots listed yet.</p>
+              <h3>No Slots Matching Filter</h3>
+              <p>Try switching between All, Mobil, and Motor filters.</p>
             </div>
           ) : (
             <div className="slot-grid">
-              {slots.map((slot) => {
+              {filteredSlots.map((slot) => {
                 const isAvailable = slot.status === 'available'
+                const vType = String(slot.vehicle_type || 'mobil').toLowerCase()
                 return (
                   <button
                     key={slot.id}
@@ -332,14 +320,18 @@ function FindParking({
                       onSelectSlotForBooking({
                         locationId: selectedLocation.id,
                         slotId: slot.id,
+                        vehicleType: vType,
                       })
                     }
                     className={`occupancy-slot status-${slot.status.toLowerCase()} ${
                       isAvailable ? 'selectable' : ''
                     }`}
                   >
-                    <Car size={16} />
+                    {vType === 'motor' ? <Bike size={16} /> : <Car size={16} />}
                     <strong>{slot.slot_number}</strong>
+                    <small className="slot-vehicle-tag">
+                      {formatVehicleLabel(vType)}
+                    </small>
                     <span>{formatLabelStatus(slot.status)}</span>
                   </button>
                 )

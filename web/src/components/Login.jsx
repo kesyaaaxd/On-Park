@@ -3,8 +3,10 @@ import {
   CalendarCheck,
   Car,
   Lock,
+  Mail,
   MapPin,
   Moon,
+  ShieldCheck,
   Sun,
   User,
 } from 'lucide-react'
@@ -43,6 +45,7 @@ function Login({ onLoginSuccess, theme, onToggleTheme }) {
     username: '',
     password: '',
     fullName: '',
+    email: '',
   })
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
@@ -56,6 +59,16 @@ function Login({ onLoginSuccess, theme, onToggleTheme }) {
       return
     }
 
+    if (isRegister && formData.username.trim().length < 3) {
+      setErrorMessage('Username must be at least 3 characters.')
+      return
+    }
+
+    if (isRegister && formData.password.length < 6) {
+      setErrorMessage('Password must be at least 6 characters.')
+      return
+    }
+
     setIsSubmitting(true)
     try {
       const endpoint = isRegister ? '/api/auth/register' : '/api/auth/login'
@@ -64,6 +77,7 @@ function Login({ onLoginSuccess, theme, onToggleTheme }) {
             username: formData.username.trim(),
             password: formData.password,
             fullName: formData.fullName.trim() || formData.username.trim(),
+            email: formData.email.trim(),
           }
         : {
             username: formData.username.trim(),
@@ -81,18 +95,12 @@ function Login({ onLoginSuccess, theme, onToggleTheme }) {
     } catch (error) {
       setErrorMessage(
         error.message === 'Failed to fetch'
-          ? 'Cannot reach the On-Park server. Please verify the backend is running.'
+          ? 'Cannot reach the On-Park server. Please verify your internet connection.'
           : error.message || 'Authentication failed.'
       )
     } finally {
       setIsSubmitting(false)
     }
-  }
-
-  function fillDemo(username, password) {
-    setIsRegister(false)
-    setErrorMessage('')
-    setFormData({ username, password, fullName: '' })
   }
 
   return (
@@ -120,36 +128,59 @@ function Login({ onLoginSuccess, theme, onToggleTheme }) {
           <h1>ON PARK</h1>
           <p className="login-subtitle">Smart Parking Platform</p>
 
-          <h2>Your Parking, Made Smarter</h2>
+          <h2>Find a Slot Before You Leave</h2>
           <p className="login-showcase-desc">
-            Find available parking spaces, book your spot, and manage your
-            reservations easily with On-Park.
+            Explore real-time map availability, book motor or mobil parking
+            slots, and settle payments securely via QRIS.
           </p>
 
           <div className="login-feature-row">
             <div className="login-feature-tile">
               <MapPin size={20} />
-              <span>Find Parking</span>
+              <span>Live Map</span>
             </div>
             <div className="login-feature-tile">
               <CalendarCheck size={20} />
-              <span>Easy Booking</span>
+              <span>QRIS Checkout</span>
             </div>
             <div className="login-feature-tile">
               <Car size={20} />
-              <span>Smart Parking</span>
+              <span>Motor &amp; Mobil</span>
             </div>
+          </div>
+
+          {/* Administrator Contact Notice (Evaluasi 2C) */}
+          <div className="admin-contact-box">
+            <div className="admin-contact-title">
+              <ShieldCheck size={16} />
+              <span>Administrator Access</span>
+            </div>
+            <p>
+              To be administrator you can contact{' '}
+              <a href="mailto:official.onpark7@gmail.com">
+                official.onpark7@gmail.com
+              </a>
+            </p>
+            <small>
+              1. Email your facility details to our team. 2. Receive a verified
+              admin account after internal review. 3. Sign in and customize your
+              password in Profile &amp; Settings.
+            </small>
           </div>
         </div>
 
         <div className="login-form-pane">
           <div className="login-form-header">
-            <h2>Welcome to On Park</h2>
-            <p>Your smart parking experience starts here</p>
+            <h2>{isRegister ? 'Create Client Account' : 'Welcome Back'}</h2>
+            <p>
+              {isRegister
+                ? 'Register as a driver to reserve parking spaces right away.'
+                : 'Sign in to your On-Park workspace.'}
+            </p>
           </div>
 
           <div className="login-mode-title">
-            {isRegister ? 'Create Account' : 'Sign In'}
+            {isRegister ? 'Client Registration' : 'Sign In'}
           </div>
 
           <form onSubmit={handleSubmit}>
@@ -166,8 +197,24 @@ function Login({ onLoginSuccess, theme, onToggleTheme }) {
                       setErrorMessage('')
                       setFormData({ ...formData, fullName: e.target.value })
                     }}
+                    required
                   />
                   <User size={16} className="input-icon" />
+                </div>
+
+                <label htmlFor="login-email">Email Address (Optional)</label>
+                <div className="input-icon-wrap">
+                  <input
+                    id="login-email"
+                    type="email"
+                    placeholder="you@example.com"
+                    value={formData.email}
+                    onChange={(e) => {
+                      setErrorMessage('')
+                      setFormData({ ...formData, email: e.target.value })
+                    }}
+                  />
+                  <Mail size={16} className="input-icon" />
                 </div>
               </>
             )}
@@ -177,7 +224,7 @@ function Login({ onLoginSuccess, theme, onToggleTheme }) {
               <input
                 id="login-username"
                 type="text"
-                placeholder="Enter your username (e.g. admin01 or client01)"
+                placeholder="Enter your username"
                 value={formData.username}
                 onChange={(e) => {
                   setErrorMessage('')
@@ -193,7 +240,11 @@ function Login({ onLoginSuccess, theme, onToggleTheme }) {
               <input
                 id="login-password"
                 type="password"
-                placeholder="Enter your password"
+                placeholder={
+                  isRegister
+                    ? 'Create a password (min. 6 characters)'
+                    : 'Enter your password'
+                }
                 value={formData.password}
                 onChange={(e) => {
                   setErrorMessage('')
@@ -206,28 +257,6 @@ function Login({ onLoginSuccess, theme, onToggleTheme }) {
 
             {errorMessage && <p className="error-message">{errorMessage}</p>}
 
-            {!isRegister && (
-              <div className="demo-credentials-box">
-                <span>Demo quick fill:</span>
-                <div style={{ display: 'flex', gap: '6px' }}>
-                  <button
-                    type="button"
-                    className="demo-chip-btn"
-                    onClick={() => fillDemo('admin01', 'admin123')}
-                  >
-                    Admin (admin01)
-                  </button>
-                  <button
-                    type="button"
-                    className="demo-chip-btn"
-                    onClick={() => fillDemo('client01', 'client123')}
-                  >
-                    Client (client01)
-                  </button>
-                </div>
-              </div>
-            )}
-
             <button
               type="submit"
               className="btn-cta-bronze"
@@ -239,13 +268,15 @@ function Login({ onLoginSuccess, theme, onToggleTheme }) {
                   ? 'Creating Account...'
                   : 'Signing In...'
                 : isRegister
-                  ? 'Create Account'
+                  ? 'Register as Client'
                   : 'Sign In'}
             </button>
           </form>
 
           <p className="register-text">
-            {isRegister ? 'Already have an account?' : "Don't have an account?"}{' '}
+            {isRegister
+              ? 'Already have an account?'
+              : "Don't have a client account?"}{' '}
             <button
               type="button"
               onClick={() => {
