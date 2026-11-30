@@ -123,6 +123,8 @@ router.post("/suggest-spot", async (req, res) => {
 
         clearTimeout(timeoutId);
 
+        console.log("AI raw response:", JSON.stringify(completion.choices?.[0]?.message));
+
         const suggestion =
           completion.choices?.[0]?.message?.content?.trim() || "";
         if (!suggestion) {
