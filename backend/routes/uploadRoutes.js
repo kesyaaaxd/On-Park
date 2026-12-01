@@ -30,6 +30,11 @@ function parseBase64Image(imageData) {
 }
 
 async function uploadToCloudStorage(parsed, fileName = "onpark-upload.jpg") {
+  console.log("Cloudinary configuration check:", {
+    cloudNameExists: Boolean(process.env.CLOUDINARY_CLOUD_NAME),
+    uploadPresetExists: Boolean(process.env.CLOUDINARY_UPLOAD_PRESET),
+  });
+  
   // 1. Optional Cloudinary support if configured on server
   if (
     process.env.CLOUDINARY_CLOUD_NAME &&
