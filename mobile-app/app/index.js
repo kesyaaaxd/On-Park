@@ -58,6 +58,7 @@ export default function LocationListScreen() {
   const [showMap, setShowMap] = useState(true);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState("");
   const [error, setError] = useState(null);
 
   const loadLocations = useCallback(async () => {
@@ -139,10 +140,11 @@ export default function LocationListScreen() {
               { backgroundColor: colors.surface },
             ]}
           >
-            {user.photoUrl ? (
+            {user.photoUrl && user.photoUrl !== failedAvatarUrl ? (
               <Image
                 source={{ uri: user.photoUrl }}
                 style={styles.headerAvatarImg}
+                onError={() => setFailedAvatarUrl(user.photoUrl)}
               />
             ) : (
               <View

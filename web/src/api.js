@@ -70,6 +70,8 @@ export function readAndCompressImage(file, maxDimension = 1000) {
         canvas.width = width
         canvas.height = height
         const ctx = canvas.getContext('2d')
+        ctx.fillStyle = '#FFFFFF'
+        ctx.fillRect(0, 0, width, height)
         ctx.drawImage(img, 0, 0, width, height)
         const dataUrl = canvas.toDataURL('image/jpeg', 0.84)
         resolve(dataUrl)
@@ -82,12 +84,13 @@ export function readAndCompressImage(file, maxDimension = 1000) {
 
 export async function uploadImageFile(file, token) {
   const imageData = await readAndCompressImage(file)
+  const rawStem = String(file?.name || 'onpark-image').replace(/\.[^.]+$/, '')
   const res = await apiFetch('/api/upload', {
     method: 'POST',
     token,
     body: {
       imageData,
-      fileName: file.name || 'onpark-image.jpg',
+      fileName: `${rawStem || 'onpark-image'}.jpg`,
     },
   })
   return res.url

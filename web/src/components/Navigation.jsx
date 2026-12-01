@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   CalendarCheck,
@@ -42,8 +43,11 @@ function Navigation({
   onLogout,
   children,
 }) {
+  const [failedPhotoUrl, setFailedPhotoUrl] = useState('')
   const isAdmin = currentUser.role === 'admin'
   const displayName = currentUser.fullName || currentUser.username
+  const hasValidPhoto =
+    Boolean(currentUser.photoUrl) && currentUser.photoUrl !== failedPhotoUrl
 
   const adminLinks = [
     { to: '/dashboard', label: 'Dashboard', Icon: LayoutDashboard },
@@ -86,11 +90,12 @@ function Navigation({
 
         {/* Personalized User Card in Sidebar (Evaluasi 5A) */}
         <Link to="/profile" className="sidebar-profile-card">
-          {currentUser.photoUrl ? (
+          {hasValidPhoto ? (
             <img
               src={currentUser.photoUrl}
               alt={displayName}
               className="nav-avatar"
+              onError={() => setFailedPhotoUrl(currentUser.photoUrl)}
             />
           ) : (
             <div className="nav-avatar initials">{getInitials(displayName)}</div>
@@ -169,11 +174,12 @@ function Navigation({
             </button>
 
             <Link to="/profile" className="user-chip" style={{ textDecoration: 'none' }}>
-              {currentUser.photoUrl ? (
+              {hasValidPhoto ? (
                 <img
                   src={currentUser.photoUrl}
                   alt={displayName}
                   className="nav-avatar sm"
+                  onError={() => setFailedPhotoUrl(currentUser.photoUrl)}
                 />
               ) : (
                 <div className="nav-avatar sm initials">

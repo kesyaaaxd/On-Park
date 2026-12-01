@@ -27,6 +27,7 @@ function Profile({ token, currentUser, onUserUpdated, onAuthExpired }) {
   })
 
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false)
+  const [failedPhotoUrl, setFailedPhotoUrl] = useState('')
   const [isSavingProfile, setIsSavingProfile] = useState(false)
   const [isSavingPassword, setIsSavingPassword] = useState(false)
 
@@ -158,11 +159,12 @@ function Profile({ token, currentUser, onUserUpdated, onAuthExpired }) {
       {/* Personal Hero Banner */}
       <div className="neu-card profile-hero-card">
         <div className="profile-avatar-block">
-          {profileForm.photoUrl ? (
+          {profileForm.photoUrl && profileForm.photoUrl !== failedPhotoUrl ? (
             <img
               src={profileForm.photoUrl}
               alt={profileForm.fullName}
               className="profile-avatar-lg"
+              onError={() => setFailedPhotoUrl(profileForm.photoUrl)}
             />
           ) : (
             <div className="profile-avatar-lg initials">

@@ -50,12 +50,12 @@ export async function uploadBase64Image(
   mimeType = "image/jpeg",
   token
 ) {
-  const cleanMime = mimeType && mimeType.startsWith("image/")
-    ? mimeType
-    : "image/jpeg";
-  const dataUri = base64.startsWith("data:")
-    ? base64
-    : `data:${cleanMime};base64,${base64}`;
+  const cleanMime =
+    mimeType && mimeType.startsWith("image/") ? mimeType : "image/jpeg";
+  const raw = String(base64 || "").trim();
+  const dataUri = raw.startsWith("data:")
+    ? raw
+    : `data:${cleanMime};base64,${raw.replace(/\s+/g, "")}`;
 
   const res = await apiFetch("/api/upload", {
     method: "POST",

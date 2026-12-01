@@ -22,10 +22,10 @@ One shared Express backend (`https://on-park-backend.onrender.com`) serves both 
 - **Never commit `.env`, API keys, JWT secrets, or SQLite files (`*.sqlite*`, `*.db`).** Commit only `.env.example` with variable names.
 - **Never commit or copy images from `../Redesign/`.** Those files are local visual references only.
 - **No public demo credentials in UI:** Login screens must never show `admin01` / `client01` quick-fill buttons. Clients self-register via `/api/auth/register`; prospective administrators are directed to contact `official.onpark7@gmail.com`.
-- **Cloud file storage only for uploads:** Uploaded location photos and profile avatars are forwarded via `POST /api/upload` to external cloud image storage (`iili.io` / `catbox` / optional Cloudinary or ImgBB). Only the resulting `https://` URL string is saved in `parking_locations.image_url` or `users.photo_url` — never write uploaded files to Render's ephemeral disk or store blobs in SQLite/Turso.
+- **Cloud file storage only for uploads:** Uploaded location photos and profile avatars are forwarded via `POST /api/upload` to external cloud image storage (`PixelVault` / `x0.at` / `put.icu` / optional Cloudinary or ImgBB). Only the resulting `https://` URL string is saved in `parking_locations.image_url` or `users.photo_url` — never write uploaded files to Render's ephemeral disk or store blobs in SQLite/Turso.
 - **Web API URL:** read ONLY in `web/src/config.js` from `import.meta.env.VITE_API_URL`.
 - **Mobile API URL:** read ONLY in `mobile-app/lib/config.js` from `process.env.EXPO_PUBLIC_API_URL` using dot notation. Never write `localhost` inside any mobile screen.
-- **Server-only secrets:** `JWT_SECRET`, `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, and `OPENROUTER_API_KEY` live ONLY on the backend.
+- **Server-only secrets:** `JWT_SECRET`, `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `OPENROUTER_API_KEY`, and optional cloud storage keys (`CLOUDINARY_*`, `IMGBB_API_KEY`, `PIXELVAULT_API_KEY`) live ONLY on the backend.
 - **Production database safety:** Schema updates use idempotent `ALTER TABLE` migrations inside `backend/db.js` (`runMigrations()`), never re-seeding production Turso.
 
 ---

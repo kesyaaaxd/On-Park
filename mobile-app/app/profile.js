@@ -46,6 +46,7 @@ export default function ProfileScreen() {
   const [confirmPassword, setConfirmPassword] = useState("");
 
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [failedPhotoUrl, setFailedPhotoUrl] = useState("");
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [isSavingPassword, setIsSavingPassword] = useState(false);
 
@@ -204,8 +205,12 @@ export default function ProfileScreen() {
       >
         {/* Avatar Card */}
         <View style={[cardStyle, styles.heroCard]}>
-          {photoUrl ? (
-            <Image source={{ uri: photoUrl }} style={styles.avatarImg} />
+          {photoUrl && photoUrl !== failedPhotoUrl ? (
+            <Image
+              source={{ uri: photoUrl }}
+              style={styles.avatarImg}
+              onError={() => setFailedPhotoUrl(photoUrl)}
+            />
           ) : (
             <View
               style={[
