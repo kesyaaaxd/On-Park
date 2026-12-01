@@ -45,10 +45,18 @@ async function uploadToCloudStorage(parsed, fileName = "onpark-upload.jpg") {
       `https://api.cloudinary.com/v1_1/${process.env.CLOUDINARY_CLOUD_NAME}/image/upload`,
       { method: "POST", body: fd }
     );
-    const data = await res.json().catch(() => ({}));
-    if (res.ok && data.secure_url) {
-      return data.secure_url;
-    }
+      const data = await res.json().catch(() => ({}));
+
+      if (res.ok && data.secure_url) {
+        console.log("Cloudinary upload successful.");
+        return data.secure_url;
+      }
+}
+
+console.error("Cloudinary upload failed:", {
+  status: res.status,
+  error: data.error?.message || "Unknown Cloudinary error",
+});
   }
 
   // 2. Optional ImgBB support if configured on server
